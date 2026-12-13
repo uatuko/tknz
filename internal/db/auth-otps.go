@@ -68,6 +68,10 @@ func (p *AuthOtp) Login() string {
 	return p.attrs.(AuthOtpAttrs).Login
 }
 
+func (p *AuthOtp) Nonce() string {
+	return p.attrs.(AuthOtpAttrs).Nonce
+}
+
 func (p *AuthOtp) State() string {
 	return p.attrs.(AuthOtpAttrs).State
 }
@@ -83,13 +87,18 @@ func (p *AuthOtp) VerifyCode() string {
 type AuthOtpAttrs struct {
 	Attempts   int    `json:"attempts,omitempty"`
 	Login      string `json:"login,omitempty"`
+	Nonce      string `json:"nonce,omitempty"`
 	ProviderId string `json:"provider_id,omitempty"`
 	State      string `json:"state,omitempty"`
 	VerifyCode string `json:"verify_code,omitempty"`
 }
 
-// NewAuthOtp creates a new OTP. If `attrs.VerifyCode` is empty, a random numeric verification code is generated.
+// NewAuthOtp creates a new OTP. If `attrs.VerifyCode` is empty, a random numeric verification code is generated. If
+// `attrs.Nonce` is empty, a random nonce is generated.
 func NewAuthOtp(ctx context.Context, ttl time.Duration, attrs AuthOtpAttrs) (*AuthOtp, error) {
+	if attrs.Nonce == "" {
+		attrs.Nonce = rands(26)
+	}
 	if attrs.VerifyCode == "" {
 		attrs.VerifyCode = randDigits(authOtpVerifyCodeLen)
 	}

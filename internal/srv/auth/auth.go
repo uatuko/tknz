@@ -39,6 +39,7 @@ const (
 	passwordKey     = "password"
 	providerIdKey   = "provider_id"
 	redirectUriKey  = "redirect_uri"
+	refKey          = "ref"
 	rpIdKey         = "rp_id"
 	rpNameKey       = "rp_name"
 	slugKey         = "slug"

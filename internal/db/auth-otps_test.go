@@ -20,6 +20,7 @@ func TestAuthOtpNew(t *testing.T) {
 	otp, err := NewAuthOtp(t.Context(), ttl, attrs)
 	require.NoError(t, err)
 	require.Equal(t, attrs.Login, otp.Login())
+	require.NotEmpty(t, otp.Nonce())
 	require.Regexp(t, regexp.MustCompile(`^[0-9]{8}$`), otp.VerifyCode())
 	require.Zero(t, otp.Attempts())
 	require.LessOrEqual(t, now.Add(ttl), otp.Exp())
@@ -30,6 +31,7 @@ func TestAuthOtpNew(t *testing.T) {
 	t.Run("with verify code", func(t *testing.T) {
 		attrs := AuthOtpAttrs{
 			Login:      fmt.Sprintf("%s-%s", t.Name(), rands(4)),
+			Nonce:      rands(26),
 			VerifyCode: "012345",
 		}
 

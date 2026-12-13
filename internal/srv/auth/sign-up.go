@@ -6,10 +6,12 @@ import (
 	"crypto/subtle"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"net/url"
 	"path"
 	"strings"
+	"time"
 
 	"github.com/rs/zerolog"
 	"go.tknz.dev/internal/db"
@@ -32,18 +34,63 @@ func signUpHandler(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// signUpGetHandler renders the sign-up email verification form. When `code` is present (from the email verification
-// link), it pre-fills the form without consuming any verification attempts.
+// signUpGetHandler renders the sign-up email verification form. When `code` and `ref` is present (from the email
+// verification link), it pre-fills the form without consuming any verification attempts.
 func signUpGetHandler(w http.ResponseWriter, r *http.Request) {
+	ref := strings.TrimSpace(r.FormValue(refKey))
+	code := strings.TrimSpace(r.FormValue(codeKey))
+
+	if ref != "" {
+		if code == "" {
+			writeError(r.Context(), w, ErrInvalidRequest)
+			return
+		}
+
+		refOtp, err := db.RetrieveAuthOtp(r.Context(), ref)
+		if err != nil {
+			if errors.Is(err, db.ErrNotFound) {
+				writeError(r.Context(), w, errSignUpOtpInvalid)
+				return
+			}
+
+			zerolog.Ctx(r.Context()).Error().Err(err).Str("otp", ref).Msg("failed to retrieve otp")
+			writeError(r.Context(), w, ErrTemporarilyUnavailable)
+			return
+		}
+
+		if refOtp.Expired() {
+			writeError(r.Context(), w, errSignUpOtpInvalid)
+			return
+		}
+
+		nonce, err := r.Cookie(nonceCookieName)
+		if err != nil {
+			if errors.Is(err, http.ErrNoCookie) {
+				writeError(r.Context(), w, errSignUpWrongBrowser)
+				return
+			}
+
+			zerolog.Ctx(r.Context()).Error().Err(err).Msg("failed to read nonce cookie")
+			writeError(r.Context(), w, ErrTemporarilyUnavailable)
+			return
+		}
+
+		otpId, secret, ok := parseNonceCookie(nonce.Value)
+		if err = nonce.Valid(); err != nil || !ok || otpId != refOtp.Id() || subtle.ConstantTimeCompare([]byte(secret), []byte(refOtp.Nonce())) != 1 {
+			writeError(r.Context(), w, errSignUpWrongBrowser)
+			return
+		}
+
+		writeSignUpVerifyEmail(r.Context(), w, refOtp, code, false)
+		return
+	}
+
 	otp := retrieveSignUpOtp(w, r)
 	if otp == nil {
 		return
 	}
 
-	code := strings.TrimSpace(r.FormValue(codeKey))
-	invalidCode := code == "" && otp.Attempts() > 0
-
-	writeSignUpVerifyEmail(r.Context(), w, otp.Login(), code, invalidCode)
+	writeSignUpVerifyEmail(r.Context(), w, otp, code, otp.Attempts() > 0)
 }
 
 func signUpVerifyHandler(w http.ResponseWriter, r *http.Request) {
@@ -59,6 +106,13 @@ func signUpVerifyHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	log := zerolog.Ctx(r.Context()).With().Str("otp", otp.Id()).Logger()
+	code := strings.TrimSpace(r.FormValue(codeKey))
+	if !isVerifyCode(code, len(otp.VerifyCode())) {
+		log.Debug().Msg("invalid sign-up verify code format")
+		writeError(r.Context(), w, ErrInvalidRequest)
+		return
+	}
+
 	attempts, err := otp.Attempt(r.Context())
 	if err != nil {
 		log.Error().Err(err).Msg("failed to record otp attempt")
@@ -69,12 +123,11 @@ func signUpVerifyHandler(w http.ResponseWriter, r *http.Request) {
 	if attempts > otpMaxAttempts {
 		log.Info().Int("attempts", attempts).Msg("too many otp attempts")
 		deleteNonceCookie(w)
-		writeError(r.Context(), w, ErrAccessDenied)
+		writeError(r.Context(), w, errSignUpTooManyAttempts)
 		return
 	}
 
-	code := strings.TrimSpace(r.FormValue(codeKey))
-	if code == "" || subtle.ConstantTimeCompare([]byte(code), []byte(otp.VerifyCode())) != 1 {
+	if subtle.ConstantTimeCompare([]byte(code), []byte(otp.VerifyCode())) != 1 {
 		if attempts >= otpMaxAttempts {
 			log.Info().Int("attempts", attempts).Msg("too many otp attempts")
 			if err = otp.Expire(r.Context()); err != nil {
@@ -82,7 +135,7 @@ func signUpVerifyHandler(w http.ResponseWriter, r *http.Request) {
 			}
 
 			deleteNonceCookie(w)
-			writeError(r.Context(), w, ErrAccessDenied)
+			writeError(r.Context(), w, errSignUpTooManyAttempts)
 			return
 		}
 
@@ -95,7 +148,7 @@ func signUpVerifyHandler(w http.ResponseWriter, r *http.Request) {
 	if err = otp.Expire(r.Context()); err != nil {
 		if errors.Is(err, db.ErrConflict) {
 			log.Info().Msg("otp already expired")
-			writeError(r.Context(), w, ErrAccessDenied)
+			writeError(r.Context(), w, errSignUpOtpInvalid)
 			return
 		}
 
@@ -165,7 +218,7 @@ func retrieveSignUpOtp(w http.ResponseWriter, r *http.Request) *db.AuthOtp {
 	nonce, err := r.Cookie(nonceCookieName)
 	if err != nil {
 		if errors.Is(err, http.ErrNoCookie) {
-			writeError(r.Context(), w, errSignUpWrongBrowser)
+			writeError(r.Context(), w, errSignUpOtpInvalid)
 			return nil
 		}
 
@@ -174,14 +227,15 @@ func retrieveSignUpOtp(w http.ResponseWriter, r *http.Request) *db.AuthOtp {
 		return nil
 	}
 
-	if err = nonce.Valid(); err != nil || nonce.Value == "" {
+	otpId, secret, ok := parseNonceCookie(nonce.Value)
+	if err = nonce.Valid(); err != nil || !ok {
 		log.Info().Err(err).Msg("invalid nonce cookie")
 		deleteNonceCookie(w)
 		writeError(r.Context(), w, ErrAccessDenied)
 		return nil
 	}
 
-	otp, err := db.RetrieveAuthOtp(r.Context(), nonce.Value)
+	otp, err := db.RetrieveAuthOtp(r.Context(), otpId)
 	if err != nil {
 		if errors.Is(err, db.ErrNotFound) {
 			deleteNonceCookie(w)
@@ -189,14 +243,21 @@ func retrieveSignUpOtp(w http.ResponseWriter, r *http.Request) *db.AuthOtp {
 			return nil
 		}
 
-		log.Error().Err(err).Str("otp", nonce.Value).Msg("failed to retrieve otp")
+		log.Error().Err(err).Str("otp", otpId).Msg("failed to retrieve otp")
 		writeError(r.Context(), w, ErrTemporarilyUnavailable)
+		return nil
+	}
+
+	if subtle.ConstantTimeCompare([]byte(secret), []byte(otp.Nonce())) != 1 {
+		log.Info().Str("otp", otpId).Msg("nonce cookie mismatch")
+		deleteNonceCookie(w)
+		writeError(r.Context(), w, ErrAccessDenied)
 		return nil
 	}
 
 	if otp.Expired() {
 		deleteNonceCookie(w)
-		writeError(r.Context(), w, ErrAccessDenied)
+		writeError(r.Context(), w, errSignUpOtpInvalid)
 		return nil
 	}
 
@@ -294,8 +355,35 @@ func signUpPostHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	setNonceCookie(w, otp.Id())
+	setNonceCookie(w, nonceCookieValue(otp))
 	writeSignUpRedirect(w)
+}
+
+func nonceCookieValue(otp *db.AuthOtp) string {
+	return otp.Id() + "." + otp.Nonce()
+}
+
+func parseNonceCookie(val string) (otpId string, secret string, ok bool) {
+	otpId, secret, ok = strings.Cut(val, ".")
+	if !ok || otpId == "" || secret == "" {
+		return "", "", false
+	}
+
+	return otpId, secret, true
+}
+
+func isVerifyCode(code string, wantLen int) bool {
+	if wantLen == 0 || len(code) != wantLen {
+		return false
+	}
+
+	for i := range len(code) {
+		if code[i] < '0' || code[i] > '9' {
+			return false
+		}
+	}
+
+	return true
 }
 
 func signUpVerifyAction() string {
@@ -315,6 +403,7 @@ func signUpVerifyUri(otp *db.AuthOtp) string {
 
 	q := make(url.Values)
 	q.Set(codeKey, otp.VerifyCode())
+	q.Set(refKey, otp.Id())
 
 	return fmt.Sprintf("%s?%s", u, q.Encode())
 }
@@ -344,18 +433,20 @@ func writeSignUpRedirect(w http.ResponseWriter) {
 	w.WriteHeader(http.StatusSeeOther)
 }
 
-func writeSignUpVerifyEmail(ctx context.Context, w http.ResponseWriter, login string, code string, invalidCode bool) {
+func writeSignUpVerifyEmail(ctx context.Context, w http.ResponseWriter, otp *db.AuthOtp, code string, invalidCode bool) {
+	ttlMinutes := max(1, int(math.Ceil(time.Until(otp.Exp()).Minutes())))
+
 	data := struct {
 		Code         string
 		Email        string
 		InvalidCode  bool
-		TtlMinutes   float64
+		TtlMinutes   int
 		VerifyAction string
 	}{
 		Code:         code,
-		Email:        login,
+		Email:        otp.Login(),
 		InvalidCode:  invalidCode,
-		TtlMinutes:   otpTtl.Minutes(),
+		TtlMinutes:   ttlMinutes,
 		VerifyAction: signUpVerifyAction(),
 	}
 

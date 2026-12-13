@@ -30,7 +30,7 @@ func TestMain(m *testing.M) {
 	// Stub templates, the real ones are built from `tmpl/` and aren't available to tests
 	errorTmpl = template.Must(template.New("error").Parse(`{{.ErrorDescription}}`))
 	signUpVerifyEmailTmpl = template.Must(template.New("verify-email").Parse(
-		`code={{.Code}} invalid={{.InvalidCode}} email={{.Email}} action={{.VerifyAction}}`,
+		`code={{.Code}} invalid={{.InvalidCode}} email={{.Email}} ttl={{.TtlMinutes}} action={{.VerifyAction}}`,
 	))
 
 	code := m.Run()
@@ -60,7 +60,7 @@ func testLogin(t *testing.T) string {
 }
 
 func nonceCookie(otp *db.AuthOtp) *http.Cookie {
-	return &http.Cookie{Name: nonceCookieName, Value: otp.Id()}
+	return &http.Cookie{Name: nonceCookieName, Value: nonceCookieValue(otp)}
 }
 
 func verifyRequest(otp *db.AuthOtp, code string) *http.Request {
@@ -120,6 +120,111 @@ func TestSignUpGet(t *testing.T) {
 		signUpGetHandler(w, r)
 
 		assert.Equal(t, http.StatusUnauthorized, w.Code)
+		assert.Equal(t, errSignUpOtpInvalid.ErrorDescription, w.Body.String())
+	})
+
+	t.Run("mismatched ref returns wrong browser", func(t *testing.T) {
+		otp := newSignUpOtp(t, "")
+		otherOtp := newSignUpOtp(t, "")
+
+		r := httptest.NewRequest(
+			http.MethodGet,
+			signUpEndpoint+"?code="+otherOtp.VerifyCode()+"&"+refKey+"="+otherOtp.Id(),
+			nil,
+		)
+		r.AddCookie(nonceCookie(otp))
+		w := httptest.NewRecorder()
+		signUpGetHandler(w, r)
+
+		assert.Equal(t, http.StatusUnauthorized, w.Code)
+		assert.Equal(t, errSignUpWrongBrowser.ErrorDescription, w.Body.String())
+		assert.Empty(t, w.Result().Cookies())
+
+		actual, err := db.RetrieveAuthOtp(t.Context(), otp.Id())
+		require.NoError(t, err)
+		assert.Zero(t, actual.Attempts())
+	})
+
+	t.Run("matching ref pre-fills code", func(t *testing.T) {
+		otp := newSignUpOtp(t, "")
+
+		r := httptest.NewRequest(
+			http.MethodGet,
+			signUpEndpoint+"?code="+otp.VerifyCode()+"&"+refKey+"="+otp.Id(),
+			nil,
+		)
+		r.AddCookie(nonceCookie(otp))
+		w := httptest.NewRecorder()
+		signUpGetHandler(w, r)
+
+		assert.Equal(t, http.StatusOK, w.Code)
+		assert.Contains(t, w.Body.String(), "code="+otp.VerifyCode())
+	})
+
+	t.Run("used or expired link without cookie returns expired", func(t *testing.T) {
+		otp := newSignUpOtp(t, "")
+		require.NoError(t, otp.Expire(t.Context()))
+
+		r := httptest.NewRequest(
+			http.MethodGet,
+			signUpEndpoint+"?code="+otp.VerifyCode()+"&"+refKey+"="+otp.Id(),
+			nil,
+		)
+		w := httptest.NewRecorder()
+		signUpGetHandler(w, r)
+
+		assert.Equal(t, http.StatusUnauthorized, w.Code)
+		assert.Equal(t, errSignUpOtpInvalid.ErrorDescription, w.Body.String())
+	})
+
+	t.Run("active link without cookie returns wrong browser", func(t *testing.T) {
+		otp := newSignUpOtp(t, "")
+
+		r := httptest.NewRequest(
+			http.MethodGet,
+			signUpEndpoint+"?code="+otp.VerifyCode()+"&"+refKey+"="+otp.Id(),
+			nil,
+		)
+		w := httptest.NewRecorder()
+		signUpGetHandler(w, r)
+
+		assert.Equal(t, http.StatusUnauthorized, w.Code)
+		assert.Equal(t, errSignUpWrongBrowser.ErrorDescription, w.Body.String())
+	})
+
+	t.Run("no cookie without code returns expired", func(t *testing.T) {
+		w := httptest.NewRecorder()
+		signUpGetHandler(w, httptest.NewRequest(http.MethodGet, signUpEndpoint, nil))
+
+		assert.Equal(t, http.StatusUnauthorized, w.Code)
+		assert.Equal(t, errSignUpOtpInvalid.ErrorDescription, w.Body.String())
+	})
+
+	t.Run("mismatched nonce secret rejected", func(t *testing.T) {
+		otp := newSignUpOtp(t, "")
+
+		r := httptest.NewRequest(http.MethodGet, signUpEndpoint, nil)
+		r.AddCookie(&http.Cookie{Name: nonceCookieName, Value: otp.Id() + ".wrongsecret"})
+		w := httptest.NewRecorder()
+		signUpGetHandler(w, r)
+
+		assert.Equal(t, http.StatusUnauthorized, w.Code)
+		assert.NotEqual(t, errSignUpWrongBrowser.ErrorDescription, w.Body.String())
+	})
+
+	t.Run("computes remaining ttl minutes", func(t *testing.T) {
+		otp, err := db.NewAuthOtp(t.Context(), 3*time.Minute, db.AuthOtpAttrs{
+			Login: testLogin(t),
+		})
+		require.NoError(t, err)
+
+		r := httptest.NewRequest(http.MethodGet, signUpEndpoint, nil)
+		r.AddCookie(nonceCookie(otp))
+		w := httptest.NewRecorder()
+		signUpGetHandler(w, r)
+
+		assert.Equal(t, http.StatusOK, w.Code)
+		assert.Contains(t, w.Body.String(), "ttl=3")
 	})
 
 	t.Run("renders empty form without code", func(t *testing.T) {
@@ -193,16 +298,30 @@ func TestSignUpVerify(t *testing.T) {
 		signUpVerifyHandler(w, verifyRequest(nil, "12345678"))
 
 		assert.Equal(t, http.StatusUnauthorized, w.Code)
-		assert.Equal(t, errSignUpWrongBrowser.ErrorDescription, w.Body.String())
+		assert.Equal(t, errSignUpOtpInvalid.ErrorDescription, w.Body.String())
 	})
 
 	t.Run("unknown otp", func(t *testing.T) {
 		r := verifyRequest(nil, "12345678")
-		r.AddCookie(&http.Cookie{Name: nonceCookieName, Value: db.RandB64Url(16)})
+		r.AddCookie(&http.Cookie{Name: nonceCookieName, Value: db.RandB64Url(16) + "." + db.RandB64Url(16)})
 		w := httptest.NewRecorder()
 		signUpVerifyHandler(w, r)
 
 		assert.Equal(t, http.StatusUnauthorized, w.Code)
+	})
+
+	t.Run("malformed code does not consume attempt", func(t *testing.T) {
+		otp := newSignUpOtp(t, "")
+
+		for _, bad := range []string{"", "1234", "abcdefgh"} {
+			w := httptest.NewRecorder()
+			signUpVerifyHandler(w, verifyRequest(otp, bad))
+			assert.Equal(t, http.StatusBadRequest, w.Code, "code=%q", bad)
+		}
+
+		actual, err := db.RetrieveAuthOtp(t.Context(), otp.Id())
+		require.NoError(t, err)
+		assert.Zero(t, actual.Attempts())
 	})
 
 	t.Run("invalid code", func(t *testing.T) {
@@ -246,6 +365,7 @@ func TestSignUpVerify(t *testing.T) {
 		w := httptest.NewRecorder()
 		signUpVerifyHandler(w, verifyRequest(otp, wrongCode(otp)))
 		assert.Equal(t, http.StatusUnauthorized, w.Code)
+		assert.Equal(t, errSignUpTooManyAttempts.ErrorDescription, w.Body.String())
 
 		actual, err := db.RetrieveAuthOtp(t.Context(), otp.Id())
 		require.NoError(t, err)
@@ -267,6 +387,7 @@ func TestSignUpVerify(t *testing.T) {
 		w := httptest.NewRecorder()
 		signUpVerifyHandler(w, verifyRequest(otp, otp.VerifyCode()))
 		assert.Equal(t, http.StatusUnauthorized, w.Code)
+		assert.Equal(t, errSignUpTooManyAttempts.ErrorDescription, w.Body.String())
 	})
 
 	t.Run("success", func(t *testing.T) {
@@ -305,6 +426,17 @@ func TestSignUpVerify(t *testing.T) {
 		w = httptest.NewRecorder()
 		signUpVerifyHandler(w, verifyRequest(otp, otp.VerifyCode()))
 		assert.Equal(t, http.StatusUnauthorized, w.Code)
+
+		// Re-opening the email verification link after use shows expired/already-used, not wrong-browser
+		lr := httptest.NewRequest(
+			http.MethodGet,
+			signUpEndpoint+"?code="+otp.VerifyCode()+"&"+refKey+"="+otp.Id(),
+			nil,
+		)
+		lw := httptest.NewRecorder()
+		signUpGetHandler(lw, lr)
+		assert.Equal(t, http.StatusUnauthorized, lw.Code)
+		assert.Equal(t, errSignUpOtpInvalid.ErrorDescription, lw.Body.String())
 	})
 
 	t.Run("concurrent verify", func(t *testing.T) {
@@ -375,10 +507,11 @@ func TestSignUpPost(t *testing.T) {
 		sendSignUpVerify = origSend
 	})
 
-	var sentEmail, sentCode string
-	sendSignUpVerify = func(_ context.Context, toEmail string, code string, _ string, _ time.Duration) error {
+	var sentEmail, sentCode, sentLink string
+	sendSignUpVerify = func(_ context.Context, toEmail string, code string, link string, _ time.Duration) error {
 		sentEmail = toEmail
 		sentCode = code
+		sentLink = link
 		return nil
 	}
 
@@ -403,6 +536,15 @@ func TestSignUpPost(t *testing.T) {
 	assert.Equal(t, nonceCookieName, cookies[0].Name)
 	assert.NotEmpty(t, cookies[0].Value)
 
+	otpId, secret, ok := parseNonceCookie(cookies[0].Value)
+	require.True(t, ok)
+
+	linkUrl, err := url.Parse(sentLink)
+	require.NoError(t, err)
+	assert.Equal(t, sentCode, linkUrl.Query().Get(codeKey))
+	assert.Equal(t, otpId, linkUrl.Query().Get(refKey))
+	assert.NotContains(t, sentLink, secret)
+
 	gr := httptest.NewRequest(http.MethodGet, w.Header().Get("Location"), nil)
 	gr.AddCookie(cookies[0])
 	gw := httptest.NewRecorder()
@@ -413,7 +555,7 @@ func TestSignUpPost(t *testing.T) {
 	assert.Contains(t, gw.Body.String(), "code= ")
 	assert.Contains(t, gw.Body.String(), "invalid=false")
 
-	actual, err := db.RetrieveAuthOtp(t.Context(), cookies[0].Value)
+	actual, err := db.RetrieveAuthOtp(t.Context(), otpId)
 	require.NoError(t, err)
 	assert.Zero(t, actual.Attempts())
 }

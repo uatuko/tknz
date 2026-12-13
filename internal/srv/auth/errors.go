@@ -32,6 +32,18 @@ var errSignUpWrongBrowser = &Error{
 	statusCode:       http.StatusUnauthorized,
 }
 
+var errSignUpOtpInvalid = &Error{
+	ErrorCode:        ErrAccessDenied,
+	ErrorDescription: "This verification code has expired or it is not valid. Please request a new code by signing up again.",
+	statusCode:       http.StatusUnauthorized,
+}
+
+var errSignUpTooManyAttempts = &Error{
+	ErrorCode:        ErrAccessDenied,
+	ErrorDescription: "Too many incorrect verification codes entered. Please request a new code by signing up again.",
+	statusCode:       http.StatusUnauthorized,
+}
+
 type errorCode string
 
 func (c errorCode) Error() string {
