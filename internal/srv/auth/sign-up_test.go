@@ -83,18 +83,18 @@ func wrongCode(otp *db.AuthOtp) string {
 }
 
 func TestSignUpGet(t *testing.T) {
-	t.Run("no cookie", func(t *testing.T) {
+	t.Run("no cookie with unknown ref", func(t *testing.T) {
 		w := httptest.NewRecorder()
-		signUpGetHandler(w, httptest.NewRequest(http.MethodGet, signUpEndpoint+"?code=12345678", nil))
+		signUpGetHandler(w, httptest.NewRequest(http.MethodGet, signUpEndpoint+"?code=12345678&ref=unknown", nil))
 
 		assert.Equal(t, http.StatusUnauthorized, w.Code)
-		assert.Equal(t, errSignUpWrongBrowser.ErrorDescription, w.Body.String())
+		assert.Equal(t, errSignUpOtpInvalid.ErrorDescription, w.Body.String())
 	})
 
 	t.Run("pre-fills code without consuming attempts", func(t *testing.T) {
 		otp := newSignUpOtp(t, "")
 
-		r := httptest.NewRequest(http.MethodGet, signUpEndpoint+"?code="+otp.VerifyCode(), nil)
+		r := httptest.NewRequest(http.MethodGet, signUpEndpoint+"?code="+otp.VerifyCode()+"&"+refKey+"="+otp.Id(), nil)
 		r.AddCookie(nonceCookie(otp))
 		w := httptest.NewRecorder()
 		signUpGetHandler(w, r)
@@ -114,7 +114,7 @@ func TestSignUpGet(t *testing.T) {
 		otp := newSignUpOtp(t, "")
 		require.NoError(t, otp.Expire(t.Context()))
 
-		r := httptest.NewRequest(http.MethodGet, signUpEndpoint+"?code="+otp.VerifyCode(), nil)
+		r := httptest.NewRequest(http.MethodGet, signUpEndpoint+"?code="+otp.VerifyCode()+"&"+refKey+"="+otp.Id(), nil)
 		r.AddCookie(nonceCookie(otp))
 		w := httptest.NewRecorder()
 		signUpGetHandler(w, r)
@@ -270,7 +270,7 @@ func TestSignUpGet(t *testing.T) {
 		_, err := otp.Attempt(t.Context())
 		require.NoError(t, err)
 
-		r := httptest.NewRequest(http.MethodGet, signUpEndpoint+"?code="+otp.VerifyCode(), nil)
+		r := httptest.NewRequest(http.MethodGet, signUpEndpoint+"?code="+otp.VerifyCode()+"&"+refKey+"="+otp.Id(), nil)
 		r.AddCookie(nonceCookie(otp))
 		w := httptest.NewRecorder()
 		signUpGetHandler(w, r)
