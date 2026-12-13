@@ -23,9 +23,9 @@ import IconMail from '@assets/icons/mail-unread-outline.svg';
 						Check your inbox
 					</h2>
 
-					<div class="mb-10 max-w-sm space-y-4">
+					<div class="max-w-sm space-y-4">
 						<p class="text-md text-gray-500 dark:text-gray-400">
-							We&rsquo;ve sent a verification link to
+							We&rsquo;ve sent a verification code to
 						</p>
 
 						<p
@@ -35,8 +35,44 @@ import IconMail from '@assets/icons/mail-unread-outline.svg';
 						</p>
 					</div>
 
+					<form
+						action={'{{.VerifyAction}}'}
+						method="post"
+						class="flex w-full max-w-xs flex-col space-y-4"
+					>
+						<label for="code" class="text-sm/6 font-medium text-gray-900 dark:text-white">
+							Enter the 8-digit code from the email
+						</label>
+						<input
+							id="code"
+							name="code"
+							type="text"
+							inputmode="numeric"
+							autocomplete="one-time-code"
+							pattern="[0-9]{8}"
+							maxlength="8"
+							value={'{{.Code}}'}
+							aria-invalid={'{{if .InvalidCode}}true{{else}}false{{end}}'}
+							aria-describedby="code-error"
+							required
+							autofocus
+							class="block w-full rounded-md bg-white px-3 py-2 text-center font-mono text-2xl tracking-[0.3em] text-gray-900 outline-1 -outline-offset-1 outline-gray-300 placeholder:text-gray-400 focus:outline-2 focus:-outline-offset-2 focus:outline-indigo-600 dark:bg-white/5 dark:text-white dark:outline-white/10 dark:focus:outline-indigo-500"
+						/>
+						{'{{if .InvalidCode}}'}
+						<p id="code-error" class="text-sm/6 text-red-600 dark:text-red-400">
+							That code didn&rsquo;t match. Please check the email and try again.
+						</p>
+						{'{{end}}'}
+						<button
+							type="submit"
+							class="flex w-full justify-center rounded-md bg-indigo-600 px-3 py-2 text-sm/6 font-semibold text-white shadow-xs hover:bg-indigo-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 dark:bg-indigo-500 dark:hover:bg-indigo-400 dark:focus-visible:outline-indigo-500"
+						>
+							Verify
+						</button>
+					</form>
+
 					<p class="px-4 text-sm/6 text-gray-500 dark:text-gray-400">
-						Please follow the link in the email to continue. The link is only <span
+						Please enter the code in this browser to continue. The code is only <span
 							class="font-semibold">valid for the next {'{{.TtlMinutes}}'} minutes</span
 						>.
 					</p>

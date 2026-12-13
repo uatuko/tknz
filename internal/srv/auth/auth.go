@@ -19,12 +19,13 @@ const (
 	appSignUpErrorPath    = "/sign-up"
 	appSignUpPasskeyPath  = "/sign-up/passkey"
 
-	cbEndpoint          = "/cb"
-	credentialsEndpoint = "/credentials"
-	providersEndpoint   = "/providers"
-	providersCbEndpoint = "/providers/{id}/cb"
-	signInEndpoint      = "/sign-in"
-	signUpEndpoint      = "/sign-up"
+	cbEndpoint           = "/cb"
+	credentialsEndpoint  = "/credentials"
+	providersEndpoint    = "/providers"
+	providersCbEndpoint  = "/providers/{id}/cb"
+	signInEndpoint       = "/sign-in"
+	signUpEndpoint       = "/sign-up"
+	signUpVerifyEndpoint = "/sign-up/verify"
 
 	challengeKey    = "challenge"
 	clientIdKey     = "client_id"
@@ -53,11 +54,15 @@ const (
 
 	nonceCookieName = "_nonce"
 
+	otpMaxAttempts int = 5
+	otpMaxSends    int = 3
+
 	webauthnChallengeSize int = 16
 	webauthnUserIdSize    int = 64
 
 	accessTokenTtl = 6 * time.Hour
 	otpTtl         = 10 * time.Minute
+	otpSendsWindow = 15 * time.Minute
 	idTokenTtl     = 15 * time.Minute
 	stateTtl       = 15 * time.Minute
 )
@@ -70,6 +75,7 @@ func New() http.Handler {
 	mux.HandleFunc(providersCbEndpoint, providersCbHandler)
 	mux.HandleFunc(signInEndpoint, signInHandler)
 	mux.HandleFunc(signUpEndpoint, signUpHandler)
+	mux.HandleFunc(signUpVerifyEndpoint, signUpVerifyHandler)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(r.Context(), w, ErrNotFound)
 	})

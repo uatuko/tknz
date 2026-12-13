@@ -148,8 +148,46 @@
 															color: #1a1a1a;
 														"
 													>
-														Tap on the button below to continue creating your new account, we just
-														need to verify your email address.
+														Enter the code below in the browser where you started creating your
+														account, we just need to verify your email address.
+													</p>
+												</td>
+											</tr>
+
+											<tr>
+												<td style="padding-bottom: 30px">
+													<p
+														style="
+															margin: 0;
+															padding: 16px 24px;
+															display: inline-block;
+															font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+															font-size: 32px;
+															font-weight: 600;
+															line-height: 40px;
+															letter-spacing: 8px;
+															color: #000000;
+															background-color: #f3f4f6;
+															border-radius: 8px;
+														"
+													>
+														{{.VerifyCode}}
+													</p>
+												</td>
+											</tr>
+
+											<tr>
+												<td style="padding-bottom: 16px">
+													<p
+														style="
+															margin: 0;
+															padding: 0;
+															font-size: 14px;
+															line-height: 20px;
+															color: #666666;
+														"
+													>
+														Or, if you&rsquo;re on the same device and browser, tap the button below.
 													</p>
 												</td>
 											</tr>
@@ -204,7 +242,7 @@
 															color: #666666;
 														"
 													>
-														This link expires in {{.TtlMinutes}} minutes.
+														This code expires in {{.TtlMinutes}} minutes.
 													</p>
 												</td>
 											</tr>

@@ -11,11 +11,13 @@ import (
 	"go.tknz.dev/internal/klarapb"
 )
 
-func SendSignUpVerify(ctx context.Context, toEmail string, link string, ttl time.Duration) error {
+func SendSignUpVerify(ctx context.Context, toEmail string, code string, link string, ttl time.Duration) error {
 	data := struct {
+		VerifyCode string
 		VerifyLink string
 		TtlMinutes float64
 	}{
+		VerifyCode: code,
 		VerifyLink: link,
 		TtlMinutes: ttl.Minutes(),
 	}

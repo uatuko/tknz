@@ -14,7 +14,7 @@ func deleteNonceCookie(w http.ResponseWriter) {
 		HttpOnly: true,
 		MaxAge:   -1,
 		Path:     common.AuthPathPattern(),
-		SameSite: http.SameSiteStrictMode,
+		SameSite: http.SameSiteLaxMode,
 		Secure:   !strings.HasPrefix(common.AuthBaseUrl(), "http://"),
 	})
 }
@@ -27,7 +27,7 @@ func setNonceCookie(w http.ResponseWriter, nonce string) {
 		HttpOnly: true,
 		MaxAge:   int(otpTtl.Seconds()),
 		Path:     common.AuthPathPattern(),
-		SameSite: http.SameSiteStrictMode,
+		SameSite: http.SameSiteLaxMode,
 		Secure:   !strings.HasPrefix(common.AuthBaseUrl(), "http://"),
 	})
 }
