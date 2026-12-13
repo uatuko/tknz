@@ -324,15 +324,15 @@ func signUpPostHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	sends, err := db.IncrAuthOtpSends(r.Context(), login, otpSendsWindow)
+	reqs, err := db.IncrAuthOtpRequests(r.Context(), login, otpRequestsWindow)
 	if err != nil {
 		log.Error().Err(err).Msg("failed to record otp send")
 		writeError(r.Context(), w, ErrTemporarilyUnavailable)
 		return
 	}
 
-	if sends > otpMaxSends {
-		log.Info().Int("sends", sends).Msg("too many otp sends")
+	if reqs > otpMaxRequests {
+		log.Info().Int("count", reqs).Msg("too many otp requests")
 		writePasskeySignUpError(w, r, ErrTooManyRequests)
 		return
 	}

@@ -560,7 +560,7 @@ func TestSignUpPost(t *testing.T) {
 	assert.Zero(t, actual.Attempts())
 }
 
-func TestSignUpPostTooManySends(t *testing.T) {
+func TestSignUpPostTooManyRequests(t *testing.T) {
 	app := db.TouchApp(t)
 
 	var provider *db.Provider
@@ -581,8 +581,8 @@ func TestSignUpPostTooManySends(t *testing.T) {
 	require.NoError(t, err)
 
 	login := testLogin(t)
-	for i := 0; i < otpMaxSends; i++ {
-		_, err := db.IncrAuthOtpSends(t.Context(), login, time.Minute)
+	for i := 0; i < otpMaxRequests; i++ {
+		_, err := db.IncrAuthOtpRequests(t.Context(), login, time.Minute)
 		require.NoError(t, err)
 	}
 

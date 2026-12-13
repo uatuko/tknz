@@ -16,8 +16,8 @@ import (
 )
 
 const (
-	authOtpPrefix      = "auth.otp|"
-	authOtpSendsPrefix = "auth.otp-sends|"
+	authOtpPrefix         = "auth.otp|"
+	authOtpRequestsPrefix = "auth.otp-requests|"
 
 	authOtpVerifyCodeLen = 8
 )
@@ -93,8 +93,8 @@ type AuthOtpAttrs struct {
 	VerifyCode string `json:"verify_code,omitempty"`
 }
 
-// NewAuthOtp creates a new OTP. If `attrs.VerifyCode` is empty, a random numeric verification code is generated. If
-// `attrs.Nonce` is empty, a random nonce is generated.
+// NewAuthOtp creates a new OTP. If `attrs.VerifyCode` is empty, a random numeric verification code is generated.
+// If `attrs.Nonce` is empty, a random nonce is generated.
 func NewAuthOtp(ctx context.Context, ttl time.Duration, attrs AuthOtpAttrs) (*AuthOtp, error) {
 	if attrs.Nonce == "" {
 		attrs.Nonce = rands(26)
@@ -118,11 +118,11 @@ func NewAuthOtp(ctx context.Context, ttl time.Duration, attrs AuthOtpAttrs) (*Au
 	return otp, nil
 }
 
-// IncrAuthOtpSends atomically increments and returns the number of OTPs sent to `login` within a fixed time window.
-// The window starts with the first send and the count resets once the window has elapsed.
-func IncrAuthOtpSends(ctx context.Context, login string, window time.Duration) (int, error) {
+// IncrAuthOtpRequests atomically increments and returns the number of OTPs requested for `login` within a fixed time window.
+// The window starts with the first call and the count resets once the window has elapsed.
+func IncrAuthOtpRequests(ctx context.Context, login string, window time.Duration) (int, error) {
 	h := sha256.Sum256([]byte(strings.ToLower(strings.TrimSpace(login))))
-	id := authOtpSendsPrefix + base64.RawURLEncoding.EncodeToString(h[:])
+	id := authOtpRequestsPrefix + base64.RawURLEncoding.EncodeToString(h[:])
 
 	now := time.UnixMicro(time.Now().UnixMicro()).UTC()
 	qry := `

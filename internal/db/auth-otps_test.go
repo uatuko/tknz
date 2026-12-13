@@ -71,13 +71,13 @@ func TestIncrAuthOtpSends(t *testing.T) {
 	login := fmt.Sprintf("%s-%s@example.com", t.Name(), rands(4))
 
 	for i := 1; i <= 3; i++ {
-		n, err := IncrAuthOtpSends(t.Context(), login, time.Minute)
+		n, err := IncrAuthOtpRequests(t.Context(), login, time.Minute)
 		require.NoError(t, err)
 		require.Equal(t, i, n)
 	}
 
 	t.Run("case insensitive", func(t *testing.T) {
-		n, err := IncrAuthOtpSends(t.Context(), strings.ToUpper(login), time.Minute)
+		n, err := IncrAuthOtpRequests(t.Context(), strings.ToUpper(login), time.Minute)
 		require.NoError(t, err)
 		require.Equal(t, 4, n)
 	})
@@ -85,17 +85,17 @@ func TestIncrAuthOtpSends(t *testing.T) {
 	t.Run("window reset", func(t *testing.T) {
 		login := fmt.Sprintf("%s-%s@example.com", t.Name(), rands(4))
 
-		n, err := IncrAuthOtpSends(t.Context(), login, time.Millisecond)
+		n, err := IncrAuthOtpRequests(t.Context(), login, time.Millisecond)
 		require.NoError(t, err)
 		require.Equal(t, 1, n)
 
 		time.Sleep(5 * time.Millisecond)
 
-		n, err = IncrAuthOtpSends(t.Context(), login, time.Minute)
+		n, err = IncrAuthOtpRequests(t.Context(), login, time.Minute)
 		require.NoError(t, err)
 		require.Equal(t, 1, n)
 
-		n, err = IncrAuthOtpSends(t.Context(), login, time.Minute)
+		n, err = IncrAuthOtpRequests(t.Context(), login, time.Minute)
 		require.NoError(t, err)
 		require.Equal(t, 2, n)
 	})

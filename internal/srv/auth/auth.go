@@ -56,16 +56,16 @@ const (
 	nonceCookieName = "_nonce"
 
 	otpMaxAttempts int = 5
-	otpMaxSends    int = 3
+	otpMaxRequests int = 3
 
 	webauthnChallengeSize int = 16
 	webauthnUserIdSize    int = 64
 
-	accessTokenTtl = 6 * time.Hour
-	otpTtl         = 10 * time.Minute
-	otpSendsWindow = 15 * time.Minute
-	idTokenTtl     = 15 * time.Minute
-	stateTtl       = 15 * time.Minute
+	accessTokenTtl    = 6 * time.Hour
+	otpTtl            = 10 * time.Minute
+	otpRequestsWindow = 15 * time.Minute
+	idTokenTtl        = 15 * time.Minute
+	stateTtl          = 15 * time.Minute
 )
 
 func New() http.Handler {
