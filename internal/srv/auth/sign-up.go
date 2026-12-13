@@ -93,6 +93,12 @@ func signUpVerifyHandler(w http.ResponseWriter, r *http.Request) {
 	deleteNonceCookie(w)
 
 	if err = otp.Expire(r.Context()); err != nil {
+		if errors.Is(err, db.ErrConflict) {
+			log.Info().Msg("otp already expired")
+			writeError(r.Context(), w, ErrAccessDenied)
+			return
+		}
+
 		log.Error().Err(err).Msg("failed to expire otp")
 		writeError(r.Context(), w, ErrTemporarilyUnavailable)
 		return

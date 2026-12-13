@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -304,6 +305,48 @@ func TestSignUpVerify(t *testing.T) {
 		w = httptest.NewRecorder()
 		signUpVerifyHandler(w, verifyRequest(otp, otp.VerifyCode()))
 		assert.Equal(t, http.StatusUnauthorized, w.Code)
+	})
+
+	t.Run("concurrent verify", func(t *testing.T) {
+		state, err := db.NewAuthState(t.Context(), stateTtl, db.AuthStateAttrs{AppId: app.Id()})
+		require.NoError(t, err)
+
+		otp := newSignUpOtp(t, state.Id())
+
+		const n = 5
+		statuses := make([]int, n)
+		start := make(chan struct{})
+		var wg sync.WaitGroup
+
+		for i := range n {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				<-start
+				w := httptest.NewRecorder()
+				signUpVerifyHandler(w, verifyRequest(otp, otp.VerifyCode()))
+				statuses[i] = w.Code
+			}()
+		}
+
+		close(start)
+		wg.Wait()
+
+		var found, unauthorized int
+		for _, status := range statuses {
+			assert.NotEqual(t, http.StatusServiceUnavailable, status)
+			switch status {
+			case http.StatusFound:
+				found++
+			case http.StatusUnauthorized:
+				unauthorized++
+			default:
+				t.Fatalf("unexpected status code: %d", status)
+			}
+		}
+
+		assert.Equal(t, 1, found)
+		assert.Equal(t, n-1, unauthorized)
 	})
 }
 
