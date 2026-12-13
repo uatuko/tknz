@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"path"
 	"strings"
 
 	"github.com/rs/zerolog"
@@ -16,6 +17,8 @@ import (
 	"go.tknz.dev/internal/srv/common"
 	"go.tknz.dev/internal/valid"
 )
+
+var sendSignUpVerify = mail.SendSignUpVerify
 
 func signUpHandler(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
@@ -29,23 +32,18 @@ func signUpHandler(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// signUpGetHandler handles the verification link in the sign-up email. It only renders the verification form with the
-// code pre-filled, the code is verified when the form is submitted (see `signUpVerifyHandler`). This avoids consuming
-// verification attempts on cross-site navigations or link scanners.
+// signUpGetHandler renders the sign-up email verification form. When `code` is present (from the email verification
+// link), it pre-fills the form without consuming any verification attempts.
 func signUpGetHandler(w http.ResponseWriter, r *http.Request) {
-	code := strings.TrimSpace(r.FormValue(codeKey))
-	if code == "" {
-		zerolog.Ctx(r.Context()).Debug().Msg("empty sign-up verify code")
-		writeError(r.Context(), w, ErrInvalidRequest)
-		return
-	}
-
 	otp := retrieveSignUpOtp(w, r)
 	if otp == nil {
 		return
 	}
 
-	writeSignUpVerifyEmail(r.Context(), w, http.StatusOK, otp.Login(), code, false)
+	code := strings.TrimSpace(r.FormValue(codeKey))
+	invalidCode := code == "" && otp.Attempts() > 0
+
+	writeSignUpVerifyEmail(r.Context(), w, otp.Login(), code, invalidCode)
 }
 
 func signUpVerifyHandler(w http.ResponseWriter, r *http.Request) {
@@ -88,7 +86,7 @@ func signUpVerifyHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		writeSignUpVerifyEmail(r.Context(), w, http.StatusBadRequest, otp.Login(), "", true)
+		writeSignUpRedirect(w)
 		return
 	}
 
@@ -283,7 +281,7 @@ func signUpPostHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	err = mail.SendSignUpVerify(r.Context(), login, otp.VerifyCode(), signUpVerifyUri(otp), otpTtl)
+	err = sendSignUpVerify(r.Context(), login, otp.VerifyCode(), signUpVerifyUri(otp), otpTtl)
 	if err != nil {
 		log.Error().Err(err).Msg("failed to send sign-up verify email")
 		writeError(r.Context(), w, ErrTemporarilyUnavailable)
@@ -291,7 +289,7 @@ func signUpPostHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	setNonceCookie(w, otp.Id())
-	writeSignUpVerifyEmail(r.Context(), w, http.StatusOK, login, "", false)
+	writeSignUpRedirect(w)
 }
 
 func signUpVerifyAction() string {
@@ -335,7 +333,12 @@ func writePasskeySignUpError(w http.ResponseWriter, r *http.Request, code errorC
 	w.WriteHeader(http.StatusFound)
 }
 
-func writeSignUpVerifyEmail(ctx context.Context, w http.ResponseWriter, statusCode int, login string, code string, invalidCode bool) {
+func writeSignUpRedirect(w http.ResponseWriter) {
+	w.Header().Set("Location", path.Join(common.AuthPathPrefix(), signUpEndpoint))
+	w.WriteHeader(http.StatusSeeOther)
+}
+
+func writeSignUpVerifyEmail(ctx context.Context, w http.ResponseWriter, login string, code string, invalidCode bool) {
 	data := struct {
 		Code         string
 		Email        string
@@ -367,6 +370,6 @@ func writeSignUpVerifyEmail(ctx context.Context, w http.ResponseWriter, statusCo
 
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.WriteHeader(statusCode)
+	w.WriteHeader(http.StatusOK)
 	w.Write(buf.Bytes())
 }
