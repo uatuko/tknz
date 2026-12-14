@@ -3,13 +3,15 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "npm run build:app && npm run build:tmpl",
+    "build": "npm run build:app && npm run build:tmpl && npm run build:mockmail",
     "build:app": "cd app && npm run build",
+    "build:mockmail": "cd cmd/mockmail/tmpl && npm run build",
     "build:tmpl": "cd tmpl && npm run build",
     "format": "prettier --write .",
     "install:app": "cd app && npm install",
+    "install:mockmail": "cd cmd/mockmail/tmpl && npm install",
     "install:tmpl": "cd tmpl && npm install",
-    "postinstall": "npm run install:app && npm run install:tmpl",
+    "postinstall": "npm run install:app && npm run install:tmpl && npm run install:mockmail",
     "lint": "eslint . && prettier --check .",
     "lint:fix": "eslint --fix . && prettier --write ."
   },

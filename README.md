@@ -62,6 +62,17 @@ insert into jwks (id, space_id, attrs, params) values (
 );
 ```
 
+### Klara (mail server)
+
+Some user journeys (e.g. passkey sign-up) require sending emails using a server that implements `klara.v1.Mail/Send`
+gRPC endpoint. To avoid having to setup a full [`klara`](https://github.com/uatuko/klara) cluster for local testing, use the mock implementation.
+
+```sh
+make run:mockmail
+```
+
+This starts a mock `klara.v1.Mail/Send` server on `localhost:50151`, saves received emails as `.eml` files in `.tmp/mockmail`, and serves a web UI at `http://localhost:50151`.
+
 ### Run
 
 ```sh

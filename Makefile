@@ -88,6 +88,13 @@ run: .tmp/key.pem
 		-mail-addr localhost:50151 \
 		$(filter-out $@,$(MAKECMDGOALS))
 
+run\:mockmail:
+	npm run build:mockmail
+	go run -race ./cmd/mockmail -debug \
+		-addr localhost:50151 \
+		-storage-dir .tmp/mockmail \
+		$(filter-out $@,$(MAKECMDGOALS))
+
 test:
 	go test -race -tags=test ./...
 

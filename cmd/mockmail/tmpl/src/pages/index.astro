@@ -1,0 +1,624 @@
+---
+import Layout from '@layouts/main.astro';
+---
+
+<Layout>
+	<div id="app" data-version={'{{.StoreVersion}}'} class="flex h-full flex-col">
+		<header
+			class="flex shrink-0 flex-wrap items-center gap-3 border-b border-gray-200 bg-white px-4 py-2.5 dark:border-white/10 dark:bg-gray-900"
+		>
+			<a href="/" class="flex items-center gap-2.5">
+				<span
+					class="flex size-8 items-center justify-center rounded-lg bg-indigo-600 text-white shadow-xs dark:bg-indigo-500"
+				>
+					<svg
+						xmlns="http://www.w3.org/2000/svg"
+						viewBox="0 0 24 24"
+						fill="none"
+						stroke="currentColor"
+						stroke-width="1.75"
+						class="size-4"
+					>
+						<path
+							stroke-linecap="round"
+							stroke-linejoin="round"
+							d="M21.75 6.75v10.5a2.25 2.25 0 0 1-2.25 2.25h-15a2.25 2.25 0 0 1-2.25-2.25V6.75m19.5 0A2.25 2.25 0 0 0 19.5 4.5h-15a2.25 2.25 0 0 0-2.25 2.25m19.5 0v.243a2.25 2.25 0 0 1-1.07 1.916l-7.5 4.615a2.25 2.25 0 0 1-2.36 0L3.32 8.91a2.25 2.25 0 0 1-1.07-1.916V6.75"
+						></path>
+					</svg>
+				</span>
+				<span class="text-sm font-semibold tracking-tight text-gray-900 dark:text-white">
+					mockmail
+				</span>
+				<span
+					class="rounded-full bg-gray-100 px-2 py-0.5 font-mono text-xs font-medium text-gray-600 dark:bg-white/10 dark:text-gray-300"
+				>
+					{'{{.TotalCount}}'}
+				</span>
+			</a>
+
+			<div
+				class="hidden items-center gap-1.5 rounded-full bg-gray-100 px-2.5 py-1 text-xs text-gray-600 sm:flex dark:bg-white/5 dark:text-gray-400"
+			>
+				<span id="poll-dot" class="size-2 rounded-full bg-emerald-500"></span>
+				<span id="poll-label">Live</span>
+			</div>
+
+			<form
+				action="/"
+				method="get"
+				class="order-last flex w-full flex-1 items-center gap-2 sm:order-none sm:max-w-md"
+			>
+				<div class="relative flex-1">
+					<input
+						id="search-input"
+						type="search"
+						name="q"
+						value={'{{.Query}}'}
+						placeholder="Filter by recipient, sender, or subject..."
+						class="block w-full rounded-md bg-gray-50 px-3 py-1.5 text-sm text-gray-900 outline-1 -outline-offset-1 outline-gray-300 placeholder:text-gray-400 focus:bg-white focus:outline-2 focus:-outline-offset-2 focus:outline-indigo-600 dark:bg-white/5 dark:text-white dark:outline-white/10 dark:placeholder:text-gray-500 dark:focus:bg-gray-900 dark:focus:outline-indigo-500"
+					/>
+				</div>
+				{'{{if .HasQuery}}'}
+				<a
+					href="/"
+					class="rounded-md px-2.5 py-1.5 text-xs font-medium text-gray-600 hover:bg-gray-100 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-white/10 dark:hover:text-white"
+				>
+					Clear
+				</a>
+				{'{{end}}'}
+			</form>
+
+			<div class="ml-auto flex items-center gap-2">
+				<a
+					id="refresh-link"
+					href="/"
+					class="inline-flex items-center gap-1.5 rounded-md bg-white px-2.5 py-1.5 text-xs font-medium text-gray-700 shadow-2xs ring-1 ring-gray-300 ring-inset hover:bg-gray-50 dark:bg-white/5 dark:text-gray-200 dark:ring-white/10 dark:hover:bg-white/10"
+				>
+					Refresh
+				</a>
+
+				{'{{if .HasMessages}}'}
+				<button
+					type="button"
+					data-delete-url="/messages"
+					data-redirect="/"
+					data-confirm="Delete all stored .eml files?"
+					class="inline-flex cursor-pointer items-center rounded-md bg-red-50 px-2.5 py-1.5 text-xs font-medium text-red-700 ring-1 ring-red-600/20 ring-inset hover:bg-red-100 disabled:opacity-50 dark:bg-red-500/10 dark:text-red-300 dark:ring-red-400/20 dark:hover:bg-red-500/20"
+				>
+					Clear all
+				</button>
+				{'{{end}}'}
+			</div>
+		</header>
+
+		<div class="flex min-h-0 flex-1 overflow-hidden">
+			<aside
+				class={'w-full shrink-0 flex-col border-r border-gray-200 bg-white lg:flex lg:w-96 dark:border-white/10 dark:bg-gray-900 {{if .ExplicitSelection}} hidden {{else}} flex {{end}}'}
+			>
+				<div
+					class="flex items-center justify-between border-b border-gray-100 px-4 py-2 text-xs text-gray-500 dark:border-white/5 dark:text-gray-400"
+				>
+					<span>
+						{'{{if .HasQuery}}'}
+						Showing {'{{.FilteredCount}}'} of {'{{.TotalCount}}'}
+						{'{{else}}'}
+						Inbox ({'{{.TotalCount}}'})
+						{'{{end}}'}
+					</span>
+					<span class="truncate font-mono text-[11px]">{'{{.Addr}}'}</span>
+				</div>
+
+				{'{{if .HasFiltered}}'}
+				<nav class="min-h-0 flex-1 divide-y divide-gray-100 overflow-y-auto dark:divide-white/5">
+					{'{{range .Messages}}'}
+					<a
+						href={'{{.Href}}'}
+						class={'block px-4 py-3 transition {{if .IsSelected}} bg-indigo-50/70 ring-1 ring-indigo-500/20 ring-inset dark:bg-indigo-500/15 dark:ring-indigo-400/20 {{else}} hover:bg-gray-50 dark:hover:bg-white/5 {{end}}'}
+					>
+						<div class="flex items-baseline justify-between gap-2">
+							<p class="truncate text-sm font-medium text-gray-900 dark:text-white">
+								{'{{.PrimaryRecipient}}'}
+							</p>
+							<time
+								datetime={'{{.FormattedDateFull}}'}
+								class="shrink-0 font-mono text-[11px] text-gray-500 dark:text-gray-400"
+							>
+								{'{{.FormattedTime}}'}
+							</time>
+						</div>
+
+						<p class="mt-0.5 truncate text-sm text-gray-700 dark:text-gray-200">
+							{'{{.DisplaySubject}}'}
+						</p>
+
+						<div class="mt-1.5 flex items-center justify-between gap-2">
+							<p class="truncate text-xs text-gray-500 dark:text-gray-400">
+								{'{{.PrimarySender}}'}
+							</p>
+							<div class="flex shrink-0 items-center gap-1">
+								{'{{if .HasHTML}}'}
+								<span
+									class="rounded bg-indigo-50 px-1.5 py-0.5 font-mono text-[10px] font-medium text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300"
+								>
+									HTML
+								</span>
+								{'{{end}}'}
+								{'{{if .HasText}}'}
+								<span
+									class="rounded bg-gray-100 px-1.5 py-0.5 font-mono text-[10px] font-medium text-gray-600 dark:bg-white/10 dark:text-gray-300"
+								>
+									TEXT
+								</span>
+								{'{{end}}'}
+								{'{{if .HasBcc}}'}
+								<span
+									class="rounded bg-amber-50 px-1.5 py-0.5 font-mono text-[10px] font-medium text-amber-700 dark:bg-amber-500/15 dark:text-amber-300"
+								>
+									BCC
+								</span>
+								{'{{end}}'}
+							</div>
+						</div>
+					</a>
+					{'{{end}}'}
+				</nav>
+				{'{{else}}'}
+				<div class="flex flex-1 flex-col items-center justify-center px-6 py-12 text-center">
+					<div
+						class="mb-4 flex size-12 items-center justify-center rounded-xl bg-gray-100 text-gray-400 dark:bg-white/5 dark:text-gray-500"
+					>
+						<svg
+							xmlns="http://www.w3.org/2000/svg"
+							viewBox="0 0 24 24"
+							fill="none"
+							stroke="currentColor"
+							stroke-width="1.5"
+							class="size-6"
+						>
+							<path
+								stroke-linecap="round"
+								stroke-linejoin="round"
+								d="M2.25 13.5h3.86a2.25 2.25 0 0 1 2.012 1.244l.256.512a2.25 2.25 0 0 0 2.013 1.244h3.218a2.25 2.25 0 0 0 2.013-1.244l.256-.512a2.25 2.25 0 0 1 2.013-1.244h3.859m-19.5.338V18a2.25 2.25 0 0 0 2.25 2.25h15A2.25 2.25 0 0 0 21.75 18v-4.162c0-.224-.034-.447-.1-.661L19.24 5.338a2.25 2.25 0 0 0-2.15-1.588H6.911a2.25 2.25 0 0 0-2.15 1.588L2.35 13.177a2.25 2.25 0 0 0-.1.661Z"
+							></path>
+						</svg>
+					</div>
+
+					{'{{if .HasQuery}}'}
+					<p class="text-sm font-medium text-gray-900 dark:text-white">No matching emails</p>
+					<p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+						No messages matched &ldquo;{'{{.Query}}'}&rdquo;.
+					</p>
+					<a
+						href="/"
+						class="mt-4 inline-flex rounded-md bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-500 dark:bg-indigo-500 dark:hover:bg-indigo-400"
+					>
+						Reset filter
+					</a>
+					{'{{else}}'}
+					<p class="text-sm font-medium text-gray-900 dark:text-white">No emails yet</p>
+					<p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+						Listening for <code class="font-mono">klara.v1.Mail/Send</code> on{' '}
+						<code class="font-mono">{'{{.Addr}}'}</code>.
+					</p>
+					<p class="mt-2 font-mono text-[11px] text-gray-400 dark:text-gray-500">
+						{'{{.StorageDir}}'}
+					</p>
+					{'{{end}}'}
+				</div>
+				{'{{end}}'}
+			</aside>
+
+			<main
+				class={'min-w-0 flex-1 flex-col bg-gray-50 lg:flex dark:bg-gray-950 {{if .ExplicitSelection}} flex {{else}} hidden {{end}}'}
+			>
+				{'{{if .HasSelection}}'}
+				<div
+					class="shrink-0 border-b border-gray-200 bg-white px-5 py-4 dark:border-white/10 dark:bg-gray-900"
+				>
+					<div class="mb-2 lg:hidden">
+						<a
+							href={'{{.BackHref}}'}
+							class="inline-flex items-center gap-1 text-xs font-medium text-indigo-600 hover:text-indigo-500 dark:text-indigo-400"
+						>
+							&larr; Back to inbox
+						</a>
+					</div>
+
+					<div class="flex flex-wrap items-start justify-between gap-3">
+						<h1 class="min-w-0 flex-1 text-lg font-semibold text-gray-900 dark:text-white">
+							{'{{.Selected.DisplaySubject}}'}
+						</h1>
+
+						<div class="flex shrink-0 flex-wrap items-center gap-2">
+							{'{{if .Selected.HasHTML}}'}
+							<a
+								href={'{{.MessageHref}}'}
+								target="_blank"
+								rel="noopener noreferrer"
+								class="inline-flex items-center rounded-md bg-white px-2.5 py-1.5 text-xs font-medium text-gray-700 shadow-2xs ring-1 ring-gray-300 ring-inset hover:bg-gray-50 dark:bg-white/5 dark:text-gray-200 dark:ring-white/10 dark:hover:bg-white/10"
+							>
+								Open HTML
+							</a>
+							{'{{end}}'}
+
+							<button
+								type="button"
+								data-download-url={'{{.MessageHref}}'}
+								data-download-filename={'{{.Selected.Filename}}'}
+								class="inline-flex cursor-pointer items-center rounded-md bg-white px-2.5 py-1.5 text-xs font-medium text-gray-700 shadow-2xs ring-1 ring-gray-300 ring-inset hover:bg-gray-50 dark:bg-white/5 dark:text-gray-200 dark:ring-white/10 dark:hover:bg-white/10"
+							>
+								Download .eml
+							</button>
+
+							<button
+								type="button"
+								data-delete-url={'{{.MessageHref}}'}
+								data-redirect={'{{.BackHref}}'}
+								class="inline-flex cursor-pointer items-center rounded-md bg-red-50 px-2.5 py-1.5 text-xs font-medium text-red-700 ring-1 ring-red-600/20 ring-inset hover:bg-red-100 disabled:opacity-50 dark:bg-red-500/10 dark:text-red-300 dark:ring-red-400/20 dark:hover:bg-red-500/20"
+							>
+								Delete
+							</button>
+						</div>
+					</div>
+
+					<dl class="mt-3 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-xs">
+						<dt class="font-medium text-gray-500 dark:text-gray-400">From</dt>
+						<dd class="min-w-0 font-mono break-all text-gray-800 dark:text-gray-200">
+							{'{{.Selected.FromList}}'}
+						</dd>
+
+						{'{{if .Selected.HasTo}}'}
+						<dt class="font-medium text-gray-500 dark:text-gray-400">To</dt>
+						<dd class="min-w-0 font-mono break-all text-gray-800 dark:text-gray-200">
+							{'{{.Selected.ToList}}'}
+						</dd>
+						{'{{end}}'}
+
+						{'{{if .Selected.HasCc}}'}
+						<dt class="font-medium text-gray-500 dark:text-gray-400">Cc</dt>
+						<dd class="min-w-0 font-mono break-all text-gray-800 dark:text-gray-200">
+							{'{{.Selected.CcList}}'}
+						</dd>
+						{'{{end}}'}
+
+						{'{{if .Selected.HasBcc}}'}
+						<dt class="font-medium text-gray-500 dark:text-gray-400">Bcc</dt>
+						<dd class="min-w-0 font-mono break-all text-amber-800 dark:text-amber-300">
+							{'{{.Selected.BccList}}'}
+						</dd>
+						{'{{end}}'}
+
+						<dt class="font-medium text-gray-500 dark:text-gray-400">Date</dt>
+						<dd class="text-gray-700 dark:text-gray-300">{'{{.Selected.FormattedDateFull}}'}</dd>
+
+						<dt class="font-medium text-gray-500 dark:text-gray-400">File</dt>
+						<dd class="min-w-0 font-mono break-all text-gray-500 dark:text-gray-400">
+							{'{{.Selected.Filename}}'} ({'{{.Selected.FormattedSize}}'})
+						</dd>
+					</dl>
+
+					{'{{if .Selected.HasAttachments}}'}
+					<div class="mt-3 flex flex-wrap items-center gap-2">
+						<span class="text-xs font-medium text-gray-500 dark:text-gray-400">
+							Other parts ({'{{.Selected.AttachmentCount}}'}):
+						</span>
+						{'{{range .Selected.Attachments}}'}
+						<span
+							class="inline-flex items-center gap-1 rounded-md bg-gray-100 px-2 py-0.5 font-mono text-[11px] text-gray-700 dark:bg-white/10 dark:text-gray-300"
+						>
+							{'{{.Filename}}'} ({'{{.ContentType}}'}, {'{{.FormattedSize}}'})
+						</span>
+						{'{{end}}'}
+					</div>
+					{'{{end}}'}
+				</div>
+
+				<div
+					class="flex shrink-0 items-center justify-between border-b border-gray-200 bg-white px-5 dark:border-white/10 dark:bg-gray-900"
+				>
+					<nav class="-mb-px flex gap-5" aria-label="Message views">
+						{'{{if .Selected.HasHTML}}'}
+						<a
+							href={'{{.TabHTMLHref}}'}
+							data-tab="html"
+							data-active={'{{if .IsViewHTML}}true{{else}}false{{end}}'}
+							class="border-b-2 py-2.5 text-xs font-medium transition data-[active=false]:border-transparent data-[active=false]:text-gray-500 data-[active=false]:hover:border-gray-300 data-[active=false]:hover:text-gray-700 data-[active=true]:border-indigo-600 data-[active=true]:text-indigo-600 dark:data-[active=false]:text-gray-400 dark:data-[active=false]:hover:border-white/20 dark:data-[active=false]:hover:text-gray-200 dark:data-[active=true]:border-indigo-400 dark:data-[active=true]:text-indigo-400"
+						>
+							HTML
+						</a>
+						{'{{end}}'}
+
+						{'{{if .Selected.HasText}}'}
+						<a
+							href={'{{.TabTextHref}}'}
+							data-tab="text"
+							data-active={'{{if .IsViewText}}true{{else}}false{{end}}'}
+							class="border-b-2 py-2.5 text-xs font-medium transition data-[active=false]:border-transparent data-[active=false]:text-gray-500 data-[active=false]:hover:border-gray-300 data-[active=false]:hover:text-gray-700 data-[active=true]:border-indigo-600 data-[active=true]:text-indigo-600 dark:data-[active=false]:text-gray-400 dark:data-[active=false]:hover:border-white/20 dark:data-[active=false]:hover:text-gray-200 dark:data-[active=true]:border-indigo-400 dark:data-[active=true]:text-indigo-400"
+						>
+							Plain Text
+						</a>
+						{'{{end}}'}
+
+						<a
+							href={'{{.TabHeadersHref}}'}
+							data-tab="headers"
+							data-active={'{{if .IsViewHeaders}}true{{else}}false{{end}}'}
+							class="border-b-2 py-2.5 text-xs font-medium transition data-[active=false]:border-transparent data-[active=false]:text-gray-500 data-[active=false]:hover:border-gray-300 data-[active=false]:hover:text-gray-700 data-[active=true]:border-indigo-600 data-[active=true]:text-indigo-600 dark:data-[active=false]:text-gray-400 dark:data-[active=false]:hover:border-white/20 dark:data-[active=false]:hover:text-gray-200 dark:data-[active=true]:border-indigo-400 dark:data-[active=true]:text-indigo-400"
+						>
+							Headers ({'{{.Selected.HeaderCount}}'})
+						</a>
+
+						<a
+							href={'{{.TabRawHref}}'}
+							data-tab="raw"
+							data-active={'{{if .IsViewRaw}}true{{else}}false{{end}}'}
+							class="border-b-2 py-2.5 text-xs font-medium transition data-[active=false]:border-transparent data-[active=false]:text-gray-500 data-[active=false]:hover:border-gray-300 data-[active=false]:hover:text-gray-700 data-[active=true]:border-indigo-600 data-[active=true]:text-indigo-600 dark:data-[active=false]:text-gray-400 dark:data-[active=false]:hover:border-white/20 dark:data-[active=false]:hover:text-gray-200 dark:data-[active=true]:border-indigo-400 dark:data-[active=true]:text-indigo-400"
+						>
+							Raw .eml
+						</a>
+					</nav>
+
+					<button
+						type="button"
+						data-tab-only="raw"
+						data-copy-target="raw-eml"
+						class={'cursor-pointer rounded-md px-2 py-1 text-xs font-medium text-gray-600 hover:bg-gray-100 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-white/10 dark:hover:text-white {{if not .IsViewRaw}} hidden {{end}}'}
+					>
+						Copy raw
+					</button>
+				</div>
+
+				<div class="min-h-0 flex-1 overflow-auto">
+					{'{{if .Selected.HasHTML}}'}
+					<div data-tab-panel="html" class={'h-full {{if not .IsViewHTML}} hidden {{end}}'}>
+						<iframe
+							src={'{{.MessageHref}}'}
+							sandbox="allow-popups allow-popups-to-escape-sandbox"
+							title="Email HTML preview"
+							class="block h-full w-full border-0 bg-white"></iframe>
+					</div>
+					{'{{end}}'}
+
+					{'{{if .Selected.HasText}}'}
+					<div data-tab-panel="text" class={'p-5 {{if not .IsViewText}} hidden {{end}}'}>
+						<!-- prettier-ignore -->
+						<pre class="overflow-x-auto rounded-lg border border-gray-200 bg-white p-5 font-mono text-sm leading-relaxed whitespace-pre-wrap break-words text-gray-900 dark:border-white/10 dark:bg-gray-900 dark:text-gray-100">{'{{.Selected.Text}}'}</pre>
+					</div>
+					{'{{end}}'}
+
+					<div data-tab-panel="headers" class={'p-5 {{if not .IsViewHeaders}} hidden {{end}}'}>
+						<div
+							class="overflow-hidden rounded-lg border border-gray-200 bg-white dark:border-white/10 dark:bg-gray-900"
+						>
+							<dl class="divide-y divide-gray-100 text-xs dark:divide-white/5">
+								{'{{range .Selected.Headers}}'}
+								<div class="grid grid-cols-1 gap-1 px-4 py-2.5 sm:grid-cols-[12rem_1fr] sm:gap-4">
+									<dt class="font-mono font-medium text-gray-500 dark:text-gray-400">
+										{'{{.Name}}'}
+									</dt>
+									<dd class="font-mono break-all text-gray-900 dark:text-gray-100">
+										{'{{.Value}}'}
+									</dd>
+								</div>
+								{'{{end}}'}
+							</dl>
+						</div>
+					</div>
+
+					<div data-tab-panel="raw" class={'p-5 {{if not .IsViewRaw}} hidden {{end}}'}>
+						<!-- prettier-ignore -->
+						<pre id="raw-eml" class="overflow-x-auto rounded-lg border border-gray-200 bg-white p-5 font-mono text-xs leading-relaxed whitespace-pre-wrap break-all text-gray-800 dark:border-white/10 dark:bg-gray-900 dark:text-gray-200">{'{{.Selected.Raw}}'}</pre>
+					</div>
+				</div>
+				{'{{else}}'}
+				<div class="flex flex-1 flex-col items-center justify-center px-6 text-center">
+					<p class="text-sm font-medium text-gray-500 dark:text-gray-400">
+						Select an email from the inbox to inspect it
+					</p>
+				</div>
+				{'{{end}}'}
+			</main>
+		</div>
+	</div>
+
+	<script is:inline>
+		(() => {
+			const app = document.getElementById('app');
+			const dot = document.getElementById('poll-dot');
+			const label = document.getElementById('poll-label');
+			const searchInput = document.getElementById('search-input');
+
+			const setStatus = (state) => {
+				if (!dot || !label) return;
+				dot.className = 'size-2 rounded-full';
+				if (state === 'live') {
+					dot.classList.add('bg-emerald-500');
+					label.textContent = 'Live';
+				} else if (state === 'new') {
+					dot.classList.add('bg-indigo-500');
+					label.textContent = 'New mail';
+				} else {
+					dot.classList.add('bg-amber-400');
+					label.textContent = 'Offline';
+				}
+			};
+
+			// Client-side tab switching (instant, no page reload)
+			const tabLinks = Array.from(document.querySelectorAll('a[data-tab]'));
+			const tabPanels = Array.from(document.querySelectorAll('[data-tab-panel]'));
+			const tabOnlyEls = Array.from(document.querySelectorAll('[data-tab-only]'));
+
+			const activateTab = (name) => {
+				for (const link of tabLinks) {
+					link.dataset.active = link.dataset.tab === name ? 'true' : 'false';
+				}
+				for (const panel of tabPanels) {
+					panel.classList.toggle('hidden', panel.dataset.tabPanel !== name);
+				}
+				for (const el of tabOnlyEls) {
+					el.classList.toggle('hidden', el.dataset.tabOnly !== name);
+				}
+			};
+
+			for (const link of tabLinks) {
+				link.addEventListener('click', (e) => {
+					if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) {
+						return;
+					}
+					const target = link.dataset.tab;
+					if (!target) return;
+					e.preventDefault();
+					activateTab(target);
+					window.history.replaceState(null, '', link.href);
+				});
+			}
+
+			// Lightweight polling for new/deleted mail (holds zero persistent HTTP/1.1 sockets)
+			const initialVersion = app ? app.dataset.version : null;
+			let pollTimer = null;
+			let pollController = null;
+			let pendingReload = false;
+
+			const schedulePoll = (delay) => {
+				if (pollTimer !== null) {
+					clearTimeout(pollTimer);
+				}
+				pollTimer = setTimeout(pollVersion, delay);
+			};
+
+			const pollVersion = async () => {
+				pollTimer = null;
+				if (initialVersion === null || document.hidden) {
+					return;
+				}
+
+				pollController = new AbortController();
+				try {
+					const resp = await fetch('/messages/:version', {
+						cache: 'no-store',
+						signal: pollController.signal,
+					});
+					if (!resp.ok) {
+						setStatus('offline');
+						schedulePoll(3000);
+						return;
+					}
+
+					const nextVersion = (await resp.text()).trim();
+					if (nextVersion !== '' && nextVersion !== initialVersion) {
+						if (document.activeElement === searchInput) {
+							pendingReload = true;
+							setStatus('new');
+							return;
+						}
+						window.location.reload();
+						return;
+					}
+
+					setStatus('live');
+					schedulePoll(1500);
+				} catch (err) {
+					if (err && err.name === 'AbortError') {
+						return;
+					}
+					setStatus('offline');
+					schedulePoll(3000);
+				}
+			};
+
+			if (searchInput) {
+				searchInput.addEventListener('blur', () => {
+					if (pendingReload) {
+						window.location.reload();
+					}
+				});
+			}
+
+			document.addEventListener('visibilitychange', () => {
+				if (document.hidden) {
+					if (pollTimer !== null) {
+						clearTimeout(pollTimer);
+						pollTimer = null;
+					}
+					if (pollController) {
+						pollController.abort();
+					}
+				} else {
+					pollVersion();
+				}
+			});
+
+			window.addEventListener('pagehide', () => {
+				if (pollTimer !== null) {
+					clearTimeout(pollTimer);
+					pollTimer = null;
+				}
+				if (pollController) {
+					pollController.abort();
+				}
+			});
+
+			if (initialVersion !== null) {
+				schedulePoll(1500);
+			}
+
+			for (const btn of document.querySelectorAll('button[data-delete-url]')) {
+				btn.addEventListener('click', async () => {
+					const msg = btn.dataset.confirm;
+					if (msg && !window.confirm(msg)) {
+						return;
+					}
+					const url = btn.dataset.deleteUrl;
+					if (!url) return;
+					btn.disabled = true;
+					try {
+						const resp = await fetch(url, { method: 'DELETE' });
+						if (resp.ok || resp.status === 404) {
+							window.location.assign(btn.dataset.redirect || '/');
+							return;
+						}
+					} finally {
+						btn.disabled = false;
+					}
+				});
+			}
+
+			for (const btn of document.querySelectorAll('button[data-download-url]')) {
+				btn.addEventListener('click', async () => {
+					const downloadUrl = btn.dataset.downloadUrl;
+					if (!downloadUrl) return;
+					const resp = await fetch(downloadUrl, {
+						headers: { Accept: 'message/rfc822' },
+					});
+					if (!resp.ok) return;
+					const blob = await resp.blob();
+					const url = URL.createObjectURL(blob);
+					const a = document.createElement('a');
+					a.href = url;
+					a.download = btn.dataset.downloadFilename || 'message.eml';
+					document.body.appendChild(a);
+					a.click();
+					a.remove();
+					URL.revokeObjectURL(url);
+				});
+			}
+
+			for (const btn of document.querySelectorAll('button[data-copy-target]')) {
+				btn.addEventListener('click', async () => {
+					const target = document.getElementById(btn.getAttribute('data-copy-target') || '');
+					if (!target || !navigator.clipboard) return;
+					try {
+						await navigator.clipboard.writeText(target.textContent || '');
+						const orig = btn.textContent;
+						btn.textContent = 'Copied';
+						setTimeout(() => {
+							btn.textContent = orig;
+						}, 1500);
+					} catch {
+						// Ignore clipboard failures in restricted contexts
+					}
+				});
+			}
+		})();
+	</script>
+</Layout>

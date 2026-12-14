@@ -1,0 +1,11 @@
+@import 'tailwindcss';
+
+@layer base {
+	html {
+		@apply h-full bg-gray-50 text-gray-900 antialiased dark:bg-gray-950 dark:text-gray-100;
+	}
+
+	body {
+		@apply h-full;
+	}
+}
