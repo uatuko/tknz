@@ -2,13 +2,10 @@ package db
 
 import (
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"math/big"
 	"strings"
 	"time"
 
@@ -161,22 +158,14 @@ func RetrieveAuthOtp(ctx context.Context, id string) (*AuthOtp, error) {
 		return nil, err
 	}
 
-	var attrs AuthOtpAttrs
 	if otp.token.attrs != nil {
+		var attrs AuthOtpAttrs
 		if err = json.Unmarshal(otp.token.attrs.([]byte), &attrs); err != nil {
 			return nil, wrapError(err, ErrUnknown)
 		}
+
+		otp.attrs = attrs
 	}
-	otp.attrs = attrs
 
 	return otp, nil
-}
-
-func randDigits(n int) string {
-	v, err := rand.Int(rand.Reader, new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(n)), nil))
-	if err != nil {
-		panic(err)
-	}
-
-	return fmt.Sprintf("%0*d", n, v)
 }

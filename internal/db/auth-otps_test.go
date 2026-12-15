@@ -67,7 +67,7 @@ func TestAuthOtpAttempt(t *testing.T) {
 	})
 }
 
-func TestIncrAuthOtpSends(t *testing.T) {
+func TestIncrAuthOtpRequests(t *testing.T) {
 	login := fmt.Sprintf("%s-%s@example.com", t.Name(), rands(4))
 
 	for i := 1; i <= 3; i++ {
@@ -129,10 +129,4 @@ func TestAuthOtpRetrieve(t *testing.T) {
 	require.Equal(t, id, authOtpPrefix+otp.Id())
 	require.Equal(t, exp, otp.Exp())
 	require.Equal(t, attrs, otp.Attrs())
-}
-
-func TestRandDigits(t *testing.T) {
-	for _, n := range []int{1, 6, 8} {
-		require.Regexp(t, regexp.MustCompile(fmt.Sprintf(`^[0-9]{%d}$`, n)), randDigits(n))
-	}
 }
