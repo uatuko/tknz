@@ -19,7 +19,7 @@ const (
 	authOtpPrefix         = "auth.otp|"
 	authOtpRequestsPrefix = "auth.otp-requests|"
 
-	authOtpVerifyCodeLen = 8
+	authOtpCodeLen = 8
 )
 
 type AuthOtp struct {
@@ -60,6 +60,10 @@ func (p *AuthOtp) Attrs() AuthOtpAttrs {
 	return p.attrs.(AuthOtpAttrs)
 }
 
+func (p *AuthOtp) Code() string {
+	return p.attrs.(AuthOtpAttrs).Code
+}
+
 func (p *AuthOtp) Id() string {
 	return strings.TrimPrefix(p.id, authOtpPrefix)
 }
@@ -80,27 +84,23 @@ func (p *AuthOtp) ProviderId() string {
 	return p.attrs.(AuthOtpAttrs).ProviderId
 }
 
-func (p *AuthOtp) VerifyCode() string {
-	return p.attrs.(AuthOtpAttrs).VerifyCode
-}
-
 type AuthOtpAttrs struct {
 	Attempts   int    `json:"attempts,omitempty"`
+	Code       string `json:"code,omitempty"`
 	Login      string `json:"login,omitempty"`
 	Nonce      string `json:"nonce,omitempty"`
 	ProviderId string `json:"provider_id,omitempty"`
 	State      string `json:"state,omitempty"`
-	VerifyCode string `json:"verify_code,omitempty"`
 }
 
-// NewAuthOtp creates a new OTP. If `attrs.VerifyCode` is empty, a random numeric verification code is generated.
+// NewAuthOtp creates a new OTP. If `attrs.Code` is empty, a random numeric verification code is generated.
 // If `attrs.Nonce` is empty, a random nonce is generated.
 func NewAuthOtp(ctx context.Context, ttl time.Duration, attrs AuthOtpAttrs) (*AuthOtp, error) {
 	if attrs.Nonce == "" {
 		attrs.Nonce = rands(26)
 	}
-	if attrs.VerifyCode == "" {
-		attrs.VerifyCode = randDigits(authOtpVerifyCodeLen)
+	if attrs.Code == "" {
+		attrs.Code = randDigits(authOtpCodeLen)
 	}
 
 	otp := &AuthOtp{

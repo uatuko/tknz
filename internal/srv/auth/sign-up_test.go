@@ -75,7 +75,7 @@ func verifyRequest(otp *db.AuthOtp, code string) *http.Request {
 }
 
 func wrongCode(otp *db.AuthOtp) string {
-	if otp.VerifyCode() == "00000000" {
+	if otp.Code() == "00000000" {
 		return "11111111"
 	}
 
@@ -94,13 +94,13 @@ func TestSignUpGet(t *testing.T) {
 	t.Run("pre-fills code without consuming attempts", func(t *testing.T) {
 		otp := newSignUpOtp(t, "")
 
-		r := httptest.NewRequest(http.MethodGet, signUpEndpoint+"?code="+otp.VerifyCode()+"&"+refKey+"="+otp.Id(), nil)
+		r := httptest.NewRequest(http.MethodGet, signUpEndpoint+"?code="+otp.Code()+"&"+refKey+"="+otp.Id(), nil)
 		r.AddCookie(nonceCookie(otp))
 		w := httptest.NewRecorder()
 		signUpGetHandler(w, r)
 
 		assert.Equal(t, http.StatusOK, w.Code)
-		assert.Contains(t, w.Body.String(), "code="+otp.VerifyCode())
+		assert.Contains(t, w.Body.String(), "code="+otp.Code())
 		assert.Contains(t, w.Body.String(), "invalid=false")
 		assert.Contains(t, w.Body.String(), "action="+signUpVerifyAction())
 
@@ -114,7 +114,7 @@ func TestSignUpGet(t *testing.T) {
 		otp := newSignUpOtp(t, "")
 		require.NoError(t, otp.Expire(t.Context()))
 
-		r := httptest.NewRequest(http.MethodGet, signUpEndpoint+"?code="+otp.VerifyCode()+"&"+refKey+"="+otp.Id(), nil)
+		r := httptest.NewRequest(http.MethodGet, signUpEndpoint+"?code="+otp.Code()+"&"+refKey+"="+otp.Id(), nil)
 		r.AddCookie(nonceCookie(otp))
 		w := httptest.NewRecorder()
 		signUpGetHandler(w, r)
@@ -129,7 +129,7 @@ func TestSignUpGet(t *testing.T) {
 
 		r := httptest.NewRequest(
 			http.MethodGet,
-			signUpEndpoint+"?code="+otherOtp.VerifyCode()+"&"+refKey+"="+otherOtp.Id(),
+			signUpEndpoint+"?code="+otherOtp.Code()+"&"+refKey+"="+otherOtp.Id(),
 			nil,
 		)
 		r.AddCookie(nonceCookie(otp))
@@ -150,7 +150,7 @@ func TestSignUpGet(t *testing.T) {
 
 		r := httptest.NewRequest(
 			http.MethodGet,
-			signUpEndpoint+"?code="+otp.VerifyCode()+"&"+refKey+"="+otp.Id(),
+			signUpEndpoint+"?code="+otp.Code()+"&"+refKey+"="+otp.Id(),
 			nil,
 		)
 		r.AddCookie(nonceCookie(otp))
@@ -158,7 +158,7 @@ func TestSignUpGet(t *testing.T) {
 		signUpGetHandler(w, r)
 
 		assert.Equal(t, http.StatusOK, w.Code)
-		assert.Contains(t, w.Body.String(), "code="+otp.VerifyCode())
+		assert.Contains(t, w.Body.String(), "code="+otp.Code())
 	})
 
 	t.Run("used or expired link without cookie returns expired", func(t *testing.T) {
@@ -167,7 +167,7 @@ func TestSignUpGet(t *testing.T) {
 
 		r := httptest.NewRequest(
 			http.MethodGet,
-			signUpEndpoint+"?code="+otp.VerifyCode()+"&"+refKey+"="+otp.Id(),
+			signUpEndpoint+"?code="+otp.Code()+"&"+refKey+"="+otp.Id(),
 			nil,
 		)
 		w := httptest.NewRecorder()
@@ -182,7 +182,7 @@ func TestSignUpGet(t *testing.T) {
 
 		r := httptest.NewRequest(
 			http.MethodGet,
-			signUpEndpoint+"?code="+otp.VerifyCode()+"&"+refKey+"="+otp.Id(),
+			signUpEndpoint+"?code="+otp.Code()+"&"+refKey+"="+otp.Id(),
 			nil,
 		)
 		w := httptest.NewRecorder()
@@ -270,14 +270,14 @@ func TestSignUpGet(t *testing.T) {
 		_, err := otp.Attempt(t.Context())
 		require.NoError(t, err)
 
-		r := httptest.NewRequest(http.MethodGet, signUpEndpoint+"?code="+otp.VerifyCode()+"&"+refKey+"="+otp.Id(), nil)
+		r := httptest.NewRequest(http.MethodGet, signUpEndpoint+"?code="+otp.Code()+"&"+refKey+"="+otp.Id(), nil)
 		r.AddCookie(nonceCookie(otp))
 		w := httptest.NewRecorder()
 		signUpGetHandler(w, r)
 
 		assert.Equal(t, http.StatusOK, w.Code)
 		assert.Contains(t, w.Body.String(), "invalid=false")
-		assert.Contains(t, w.Body.String(), "code="+otp.VerifyCode())
+		assert.Contains(t, w.Body.String(), "code="+otp.Code())
 	})
 }
 
@@ -373,7 +373,7 @@ func TestSignUpVerify(t *testing.T) {
 
 		// Correct code is rejected once locked out
 		w = httptest.NewRecorder()
-		signUpVerifyHandler(w, verifyRequest(otp, otp.VerifyCode()))
+		signUpVerifyHandler(w, verifyRequest(otp, otp.Code()))
 		assert.Equal(t, http.StatusUnauthorized, w.Code)
 	})
 
@@ -385,7 +385,7 @@ func TestSignUpVerify(t *testing.T) {
 		}
 
 		w := httptest.NewRecorder()
-		signUpVerifyHandler(w, verifyRequest(otp, otp.VerifyCode()))
+		signUpVerifyHandler(w, verifyRequest(otp, otp.Code()))
 		assert.Equal(t, http.StatusUnauthorized, w.Code)
 		assert.Equal(t, errSignUpTooManyAttempts.ErrorDescription, w.Body.String())
 	})
@@ -403,7 +403,7 @@ func TestSignUpVerify(t *testing.T) {
 		}
 
 		w := httptest.NewRecorder()
-		signUpVerifyHandler(w, verifyRequest(otp, " "+otp.VerifyCode()+" "))
+		signUpVerifyHandler(w, verifyRequest(otp, " "+otp.Code()+" "))
 		require.Equal(t, http.StatusFound, w.Code)
 
 		loc, err := url.Parse(w.Header().Get("Location"))
@@ -424,13 +424,13 @@ func TestSignUpVerify(t *testing.T) {
 
 		// OTP can't be reused
 		w = httptest.NewRecorder()
-		signUpVerifyHandler(w, verifyRequest(otp, otp.VerifyCode()))
+		signUpVerifyHandler(w, verifyRequest(otp, otp.Code()))
 		assert.Equal(t, http.StatusUnauthorized, w.Code)
 
 		// Re-opening the email verification link after use shows expired/already-used, not wrong-browser
 		lr := httptest.NewRequest(
 			http.MethodGet,
-			signUpEndpoint+"?code="+otp.VerifyCode()+"&"+refKey+"="+otp.Id(),
+			signUpEndpoint+"?code="+otp.Code()+"&"+refKey+"="+otp.Id(),
 			nil,
 		)
 		lw := httptest.NewRecorder()
@@ -456,7 +456,7 @@ func TestSignUpVerify(t *testing.T) {
 				defer wg.Done()
 				<-start
 				w := httptest.NewRecorder()
-				signUpVerifyHandler(w, verifyRequest(otp, otp.VerifyCode()))
+				signUpVerifyHandler(w, verifyRequest(otp, otp.Code()))
 				statuses[i] = w.Code
 			}()
 		}

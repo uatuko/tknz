@@ -107,7 +107,7 @@ func signUpVerifyHandler(w http.ResponseWriter, r *http.Request) {
 
 	log := zerolog.Ctx(r.Context()).With().Str("otp", otp.Id()).Logger()
 	code := strings.TrimSpace(r.FormValue(codeKey))
-	if !isVerifyCode(code, len(otp.VerifyCode())) {
+	if !isVerifyCode(code, len(otp.Code())) {
 		log.Debug().Msg("invalid sign-up verify code format")
 		writeError(r.Context(), w, ErrInvalidRequest)
 		return
@@ -127,7 +127,7 @@ func signUpVerifyHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if subtle.ConstantTimeCompare([]byte(code), []byte(otp.VerifyCode())) != 1 {
+	if subtle.ConstantTimeCompare([]byte(code), []byte(otp.Code())) != 1 {
 		if attempts >= otpMaxAttempts {
 			log.Info().Int("attempts", attempts).Msg("too many otp attempts")
 			if err = otp.Expire(r.Context()); err != nil {
@@ -348,7 +348,7 @@ func signUpPostHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	err = sendSignUpVerify(r.Context(), login, otp.VerifyCode(), signUpVerifyUri(otp), otpTtl)
+	err = sendSignUpVerify(r.Context(), login, otp.Code(), signUpVerifyUri(otp), otpTtl)
 	if err != nil {
 		log.Error().Err(err).Msg("failed to send sign-up verify email")
 		writeError(r.Context(), w, ErrTemporarilyUnavailable)
@@ -402,7 +402,7 @@ func signUpVerifyUri(otp *db.AuthOtp) string {
 	}
 
 	q := make(url.Values)
-	q.Set(codeKey, otp.VerifyCode())
+	q.Set(codeKey, otp.Code())
 	q.Set(refKey, otp.Id())
 
 	return fmt.Sprintf("%s?%s", u, q.Encode())
