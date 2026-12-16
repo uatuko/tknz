@@ -304,6 +304,33 @@ func signUpVerifyPostHandler(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusFound)
 }
 
+func isVerifyCode(code string, wantLen int) bool {
+	if wantLen == 0 || len(code) != wantLen {
+		return false
+	}
+
+	for i := range len(code) {
+		if code[i] < '0' || code[i] > '9' {
+			return false
+		}
+	}
+
+	return true
+}
+
+func nonceCookieValue(otp *db.AuthOtp) string {
+	return otp.Id() + "." + otp.Nonce()
+}
+
+func parseNonceCookie(val string) (otpId string, secret string, ok bool) {
+	otpId, secret, ok = strings.Cut(val, ".")
+	if !ok || otpId == "" || secret == "" {
+		return "", "", false
+	}
+
+	return otpId, secret, true
+}
+
 // retrieveSignUpOtp returns the pending sign-up OTP identified by the nonce cookie. The nonce cookie binds the
 // verification to the browser where sign-up started. If the OTP can't be retrieved, an error response is written and
 // nil is returned.
@@ -359,33 +386,6 @@ func retrieveSignUpOtp(w http.ResponseWriter, r *http.Request) *db.AuthOtp {
 	return otp
 }
 
-func nonceCookieValue(otp *db.AuthOtp) string {
-	return otp.Id() + "." + otp.Nonce()
-}
-
-func parseNonceCookie(val string) (otpId string, secret string, ok bool) {
-	otpId, secret, ok = strings.Cut(val, ".")
-	if !ok || otpId == "" || secret == "" {
-		return "", "", false
-	}
-
-	return otpId, secret, true
-}
-
-func isVerifyCode(code string, wantLen int) bool {
-	if wantLen == 0 || len(code) != wantLen {
-		return false
-	}
-
-	for i := range len(code) {
-		if code[i] < '0' || code[i] > '9' {
-			return false
-		}
-	}
-
-	return true
-}
-
 func signUpVerifyAction() string {
 	u, err := url.JoinPath(common.AuthBaseUrl(), signUpVerifyEndpoint)
 	if err != nil {
@@ -421,11 +421,6 @@ func writePasskeySignUpError(w http.ResponseWriter, r *http.Request, code errorC
 
 	w.Header().Add("Location", u.String())
 	w.WriteHeader(http.StatusFound)
-}
-
-func writeSignUpVerifyRedirect(w http.ResponseWriter) {
-	w.Header().Set("Location", path.Join(common.AuthPathPrefix(), signUpVerifyEndpoint))
-	w.WriteHeader(http.StatusSeeOther)
 }
 
 func writeSignUpVerifyEmail(ctx context.Context, w http.ResponseWriter, otp *db.AuthOtp, code string, invalidCode bool) {
@@ -464,4 +459,9 @@ func writeSignUpVerifyEmail(ctx context.Context, w http.ResponseWriter, otp *db.
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(http.StatusOK)
 	w.Write(buf.Bytes())
+}
+
+func writeSignUpVerifyRedirect(w http.ResponseWriter) {
+	w.Header().Set("Location", path.Join(common.AuthPathPrefix(), signUpVerifyEndpoint))
+	w.WriteHeader(http.StatusSeeOther)
 }

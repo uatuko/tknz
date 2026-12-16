@@ -6,12 +6,9 @@ import (
 	"context"
 	"crypto/rand"
 	"fmt"
-	"html/template"
-	"log"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -22,64 +19,136 @@ import (
 	"go.tknz.dev/internal/db"
 )
 
-func TestMain(m *testing.M) {
-	if err := db.Setup(); err != nil {
-		log.Fatalf("failed to setup database: %v", err)
-	}
+func TestSignUpMethodNotAllowed(t *testing.T) {
+	w := httptest.NewRecorder()
+	signUpHandler(w, httptest.NewRequest(http.MethodGet, signUpEndpoint, nil))
 
-	// Stub templates, the real ones are built from `tmpl/` and aren't available to tests
-	errorTmpl = template.Must(template.New("error").Parse(`{{.ErrorDescription}}`))
-	signUpVerifyEmailTmpl = template.Must(template.New("verify-email").Parse(
-		`code={{.Code}} invalid={{.InvalidCode}} email={{.Email}} ttl={{.TtlMinutes}} action={{.VerifyAction}}`,
-	))
-
-	code := m.Run()
-	db.Teardown()
-
-	os.Exit(code)
+	assert.Equal(t, http.StatusMethodNotAllowed, w.Code)
+	assert.Equal(t, http.MethodPost, w.Header().Get("Allow"))
 }
 
-func newSignUpOtp(t *testing.T, stateId string) *db.AuthOtp {
-	t.Helper()
+func TestSignUpPost(t *testing.T) {
+	app := db.TouchApp(t)
 
-	otp, err := db.NewAuthOtp(t.Context(), otpTtl, db.AuthOtpAttrs{
-		Login: testLogin(t),
-		State: stateId,
-	})
+	var provider *db.Provider
+	pvs, err := db.ListProviders(t.Context(), app.Id())
+	require.NoError(t, err)
+	for _, p := range pvs {
+		if p.Slug() == db.ProviderSlugPasskey {
+			provider = &p
+			break
+		}
+	}
+	if provider == nil {
+		provider, err = db.NewProvider(t.Context(), app.Id(), db.ProviderSlugPasskey, db.ProviderAttrs{})
+		require.NoError(t, err)
+	}
+
+	state, err := db.NewAuthState(t.Context(), stateTtl, db.AuthStateAttrs{AppId: app.Id()})
 	require.NoError(t, err)
 
-	return otp
-}
+	origSend := sendSignUpVerify
+	t.Cleanup(func() {
+		sendSignUpVerify = origSend
+	})
 
-// testLogin returns a unique, valid email address for the test.
-func testLogin(t *testing.T) string {
-	b := make([]byte, 4)
-	rand.Read(b)
+	var sentEmail, sentCode, sentLink string
+	sendSignUpVerify = func(_ context.Context, toEmail string, code string, link string, _ time.Duration) error {
+		sentEmail = toEmail
+		sentCode = code
+		sentLink = link
+		return nil
+	}
 
-	return fmt.Sprintf("%s-%x@example.com", strings.ToLower(strings.ReplaceAll(t.Name(), "/", "-")), b)
-}
-
-func nonceCookie(otp *db.AuthOtp) *http.Cookie {
-	return &http.Cookie{Name: nonceCookieName, Value: nonceCookieValue(otp)}
-}
-
-func verifyRequest(otp *db.AuthOtp, code string) *http.Request {
-	form := url.Values{codeKey: {code}}
-	r := httptest.NewRequest(http.MethodPost, signUpVerifyEndpoint, strings.NewReader(form.Encode()))
+	login := testLogin(t)
+	form := url.Values{
+		loginHintKey:  {login},
+		providerIdKey: {provider.Id()},
+		stateKey:      {state.Id()},
+	}
+	r := httptest.NewRequest(http.MethodPost, signUpEndpoint, strings.NewReader(form.Encode()))
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	if otp != nil {
-		r.AddCookie(nonceCookie(otp))
-	}
+	w := httptest.NewRecorder()
+	signUpHandler(w, r)
 
-	return r
+	require.Equal(t, http.StatusSeeOther, w.Code)
+	assert.Equal(t, "/auth/sign-up/verify", w.Header().Get("Location"))
+	assert.Equal(t, login, sentEmail)
+	assert.NotEmpty(t, sentCode)
+
+	cookies := w.Result().Cookies()
+	require.Len(t, cookies, 1)
+	assert.Equal(t, nonceCookieName, cookies[0].Name)
+	assert.NotEmpty(t, cookies[0].Value)
+
+	otpId, secret, ok := parseNonceCookie(cookies[0].Value)
+	require.True(t, ok)
+
+	linkUrl, err := url.Parse(sentLink)
+	require.NoError(t, err)
+	assert.True(t, strings.HasSuffix(linkUrl.Path, signUpVerifyEndpoint))
+	assert.Equal(t, sentCode, linkUrl.Query().Get(codeKey))
+	assert.Equal(t, otpId, linkUrl.Query().Get(refKey))
+	assert.NotContains(t, sentLink, secret)
+
+	gr := httptest.NewRequest(http.MethodGet, w.Header().Get("Location"), nil)
+	gr.AddCookie(cookies[0])
+	gw := httptest.NewRecorder()
+	signUpVerifyHandler(gw, gr)
+
+	require.Equal(t, http.StatusOK, gw.Code)
+	assert.Contains(t, gw.Body.String(), "email="+login)
+	assert.Contains(t, gw.Body.String(), "code= ")
+	assert.Contains(t, gw.Body.String(), "invalid=false")
+
+	actual, err := db.RetrieveAuthOtp(t.Context(), otpId)
+	require.NoError(t, err)
+	assert.Zero(t, actual.Attempts())
 }
 
-func wrongCode(otp *db.AuthOtp) string {
-	if otp.Code() == "00000000" {
-		return "11111111"
+func TestSignUpPostTooManyRequests(t *testing.T) {
+	app := db.TouchApp(t)
+
+	var provider *db.Provider
+	pvs, err := db.ListProviders(t.Context(), app.Id())
+	require.NoError(t, err)
+	for _, p := range pvs {
+		if p.Slug() == db.ProviderSlugPasskey {
+			provider = &p
+			break
+		}
+	}
+	if provider == nil {
+		provider, err = db.NewProvider(t.Context(), app.Id(), db.ProviderSlugPasskey, db.ProviderAttrs{})
+		require.NoError(t, err)
 	}
 
-	return "00000000"
+	state, err := db.NewAuthState(t.Context(), stateTtl, db.AuthStateAttrs{AppId: app.Id()})
+	require.NoError(t, err)
+
+	login := testLogin(t)
+	for i := 0; i < otpMaxRequests; i++ {
+		_, err := db.IncrAuthOtpRequests(t.Context(), login, time.Minute)
+		require.NoError(t, err)
+	}
+
+	form := url.Values{
+		loginHintKey:  {login},
+		providerIdKey: {provider.Id()},
+		stateKey:      {state.Id()},
+	}
+	r := httptest.NewRequest(http.MethodPost, signUpEndpoint, strings.NewReader(form.Encode()))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	w := httptest.NewRecorder()
+	signUpHandler(w, r)
+
+	require.Equal(t, http.StatusFound, w.Code)
+
+	loc, err := url.Parse(w.Header().Get("Location"))
+	require.NoError(t, err)
+	assert.Equal(t, appSignUpErrorPath, loc.Path)
+	assert.Equal(t, ErrTooManyRequests.String(), loc.Query().Get(errorCodeKey))
+	assert.Empty(t, w.Result().Cookies())
 }
 
 func TestSignUpVerifyGet(t *testing.T) {
@@ -482,134 +551,45 @@ func TestSignUpVerifyPost(t *testing.T) {
 	})
 }
 
-func TestSignUpMethodNotAllowed(t *testing.T) {
-	w := httptest.NewRecorder()
-	signUpHandler(w, httptest.NewRequest(http.MethodGet, signUpEndpoint, nil))
+func newSignUpOtp(t *testing.T, stateId string) *db.AuthOtp {
+	t.Helper()
 
-	assert.Equal(t, http.StatusMethodNotAllowed, w.Code)
-	assert.Equal(t, http.MethodPost, w.Header().Get("Allow"))
-}
-
-func TestSignUpPost(t *testing.T) {
-	app := db.TouchApp(t)
-
-	var provider *db.Provider
-	pvs, err := db.ListProviders(t.Context(), app.Id())
-	require.NoError(t, err)
-	for _, p := range pvs {
-		if p.Slug() == db.ProviderSlugPasskey {
-			provider = &p
-			break
-		}
-	}
-	if provider == nil {
-		provider, err = db.NewProvider(t.Context(), app.Id(), db.ProviderSlugPasskey, db.ProviderAttrs{})
-		require.NoError(t, err)
-	}
-
-	state, err := db.NewAuthState(t.Context(), stateTtl, db.AuthStateAttrs{AppId: app.Id()})
-	require.NoError(t, err)
-
-	origSend := sendSignUpVerify
-	t.Cleanup(func() {
-		sendSignUpVerify = origSend
+	otp, err := db.NewAuthOtp(t.Context(), otpTtl, db.AuthOtpAttrs{
+		Login: testLogin(t),
+		State: stateId,
 	})
-
-	var sentEmail, sentCode, sentLink string
-	sendSignUpVerify = func(_ context.Context, toEmail string, code string, link string, _ time.Duration) error {
-		sentEmail = toEmail
-		sentCode = code
-		sentLink = link
-		return nil
-	}
-
-	login := testLogin(t)
-	form := url.Values{
-		loginHintKey:  {login},
-		providerIdKey: {provider.Id()},
-		stateKey:      {state.Id()},
-	}
-	r := httptest.NewRequest(http.MethodPost, signUpEndpoint, strings.NewReader(form.Encode()))
-	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	w := httptest.NewRecorder()
-	signUpHandler(w, r)
-
-	require.Equal(t, http.StatusSeeOther, w.Code)
-	assert.Equal(t, "/auth/sign-up/verify", w.Header().Get("Location"))
-	assert.Equal(t, login, sentEmail)
-	assert.NotEmpty(t, sentCode)
-
-	cookies := w.Result().Cookies()
-	require.Len(t, cookies, 1)
-	assert.Equal(t, nonceCookieName, cookies[0].Name)
-	assert.NotEmpty(t, cookies[0].Value)
-
-	otpId, secret, ok := parseNonceCookie(cookies[0].Value)
-	require.True(t, ok)
-
-	linkUrl, err := url.Parse(sentLink)
 	require.NoError(t, err)
-	assert.True(t, strings.HasSuffix(linkUrl.Path, signUpVerifyEndpoint))
-	assert.Equal(t, sentCode, linkUrl.Query().Get(codeKey))
-	assert.Equal(t, otpId, linkUrl.Query().Get(refKey))
-	assert.NotContains(t, sentLink, secret)
 
-	gr := httptest.NewRequest(http.MethodGet, w.Header().Get("Location"), nil)
-	gr.AddCookie(cookies[0])
-	gw := httptest.NewRecorder()
-	signUpVerifyHandler(gw, gr)
-
-	require.Equal(t, http.StatusOK, gw.Code)
-	assert.Contains(t, gw.Body.String(), "email="+login)
-	assert.Contains(t, gw.Body.String(), "code= ")
-	assert.Contains(t, gw.Body.String(), "invalid=false")
-
-	actual, err := db.RetrieveAuthOtp(t.Context(), otpId)
-	require.NoError(t, err)
-	assert.Zero(t, actual.Attempts())
+	return otp
 }
 
-func TestSignUpPostTooManyRequests(t *testing.T) {
-	app := db.TouchApp(t)
+func nonceCookie(otp *db.AuthOtp) *http.Cookie {
+	return &http.Cookie{Name: nonceCookieName, Value: nonceCookieValue(otp)}
+}
 
-	var provider *db.Provider
-	pvs, err := db.ListProviders(t.Context(), app.Id())
-	require.NoError(t, err)
-	for _, p := range pvs {
-		if p.Slug() == db.ProviderSlugPasskey {
-			provider = &p
-			break
-		}
-	}
-	if provider == nil {
-		provider, err = db.NewProvider(t.Context(), app.Id(), db.ProviderSlugPasskey, db.ProviderAttrs{})
-		require.NoError(t, err)
-	}
+// testLogin returns a unique, valid email address for the test.
+func testLogin(t *testing.T) string {
+	b := make([]byte, 4)
+	rand.Read(b)
 
-	state, err := db.NewAuthState(t.Context(), stateTtl, db.AuthStateAttrs{AppId: app.Id()})
-	require.NoError(t, err)
+	return fmt.Sprintf("%s-%x@example.com", strings.ToLower(strings.ReplaceAll(t.Name(), "/", "-")), b)
+}
 
-	login := testLogin(t)
-	for i := 0; i < otpMaxRequests; i++ {
-		_, err := db.IncrAuthOtpRequests(t.Context(), login, time.Minute)
-		require.NoError(t, err)
-	}
-
-	form := url.Values{
-		loginHintKey:  {login},
-		providerIdKey: {provider.Id()},
-		stateKey:      {state.Id()},
-	}
-	r := httptest.NewRequest(http.MethodPost, signUpEndpoint, strings.NewReader(form.Encode()))
+func verifyRequest(otp *db.AuthOtp, code string) *http.Request {
+	form := url.Values{codeKey: {code}}
+	r := httptest.NewRequest(http.MethodPost, signUpVerifyEndpoint, strings.NewReader(form.Encode()))
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	w := httptest.NewRecorder()
-	signUpHandler(w, r)
+	if otp != nil {
+		r.AddCookie(nonceCookie(otp))
+	}
 
-	require.Equal(t, http.StatusFound, w.Code)
+	return r
+}
 
-	loc, err := url.Parse(w.Header().Get("Location"))
-	require.NoError(t, err)
-	assert.Equal(t, appSignUpErrorPath, loc.Path)
-	assert.Equal(t, ErrTooManyRequests.String(), loc.Query().Get(errorCodeKey))
-	assert.Empty(t, w.Result().Cookies())
+func wrongCode(otp *db.AuthOtp) string {
+	if otp.Code() == "00000000" {
+		return "11111111"
+	}
+
+	return "00000000"
 }
