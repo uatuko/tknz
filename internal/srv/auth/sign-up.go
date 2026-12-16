@@ -23,20 +23,121 @@ import (
 var sendSignUpVerify = mail.SendSignUpVerify
 
 func signUpHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", http.MethodPost)
+		writeError(r.Context(), w, ErrMethodNotAllowed)
+		return
+	}
+
+	stateId := r.FormValue(stateKey)
+	log := zerolog.Ctx(r.Context()).With().Str(stateKey, stateId).Logger()
+	if stateId == "" {
+		log.Debug().Msg("empty auth state")
+		writeError(r.Context(), w, ErrInvalidRequest)
+		return
+	}
+
+	if r.FormValue(providerIdKey) == "" {
+		log.Debug().Msg("empty provider id")
+		writeError(r.Context(), w, ErrInvalidRequest)
+		return
+	}
+
+	login := r.FormValue(loginHintKey)
+	if !valid.Email(login) {
+		writePasskeySignUpError(w, r, ErrInvalidLogin)
+		return
+	}
+
+	p, err := db.RetrieveProvider(r.Context(), r.FormValue(providerIdKey))
+	if err != nil {
+		if errors.Is(err, db.ErrNotFound) {
+			writeError(r.Context(), w, ErrAccessDenied)
+			return
+		}
+
+		log.Error().Err(err).Msg("failed to retrieve provider")
+		writeError(r.Context(), w, ErrTemporarilyUnavailable)
+		return
+	}
+
+	if p.Slug() != db.ProviderSlugPasskey {
+		log.Warn().
+			Str(providerIdKey, p.Id()).
+			Str(slugKey, string(p.Slug())).
+			Msg("sign-up attempt blocked")
+
+		writeError(r.Context(), w, ErrAccessDenied)
+		return
+	}
+
+	state, err := db.RetrieveAuthState(r.Context(), stateId)
+	if err != nil {
+		if errors.Is(err, db.ErrNotFound) {
+			writeError(r.Context(), w, ErrAccessDenied)
+			return
+		}
+
+		log.Error().Err(err).Msg("failed to retrieve state")
+		writeError(r.Context(), w, ErrTemporarilyUnavailable)
+		return
+	}
+
+	if state.Expired() {
+		writeError(r.Context(), w, ErrAccessDenied)
+		return
+	}
+
+	reqs, err := db.IncrAuthOtpRequests(r.Context(), login, otpRequestsWindow)
+	if err != nil {
+		log.Error().Err(err).Msg("failed to record otp send")
+		writeError(r.Context(), w, ErrTemporarilyUnavailable)
+		return
+	}
+
+	if reqs > otpMaxRequests {
+		log.Info().Int("count", reqs).Msg("too many otp requests")
+		writePasskeySignUpError(w, r, ErrTooManyRequests)
+		return
+	}
+
+	otp, err := db.NewAuthOtp(r.Context(), otpTtl, db.AuthOtpAttrs{
+		Login:      login,
+		ProviderId: p.Id(),
+		State:      state.Id(),
+	})
+	if err != nil {
+		log.Error().Err(err).Msg("failed to create otp")
+		writeError(r.Context(), w, ErrTemporarilyUnavailable)
+		return
+	}
+
+	err = sendSignUpVerify(r.Context(), login, otp.Code(), signUpVerifyUri(otp), otpTtl)
+	if err != nil {
+		log.Error().Err(err).Msg("failed to send sign-up verify email")
+		writeError(r.Context(), w, ErrTemporarilyUnavailable)
+		return
+	}
+
+	setNonceCookie(w, nonceCookieValue(otp))
+	writeSignUpVerifyRedirect(w)
+}
+
+func signUpVerifyHandler(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
-		signUpGetHandler(w, r)
+		signUpVerifyGetHandler(w, r)
 	case http.MethodPost:
-		signUpPostHandler(w, r)
+		signUpVerifyPostHandler(w, r)
 	default:
 		w.Header().Set("Allow", strings.Join([]string{http.MethodGet, http.MethodPost}, ", "))
-		w.WriteHeader(http.StatusMethodNotAllowed)
+		writeError(r.Context(), w, ErrMethodNotAllowed)
 	}
 }
 
-// signUpGetHandler renders the sign-up email verification form. When `code` and `ref` is present (from the email
+// signUpVerifyGetHandler renders the sign-up email verification form. When `code` and `ref` are present (from the email
 // verification link), it pre-fills the form without consuming any verification attempts.
-func signUpGetHandler(w http.ResponseWriter, r *http.Request) {
+func signUpVerifyGetHandler(w http.ResponseWriter, r *http.Request) {
 	ref := strings.TrimSpace(r.FormValue(refKey))
 	code := strings.TrimSpace(r.FormValue(codeKey))
 
@@ -93,13 +194,7 @@ func signUpGetHandler(w http.ResponseWriter, r *http.Request) {
 	writeSignUpVerifyEmail(r.Context(), w, otp, code, otp.Attempts() > 0)
 }
 
-func signUpVerifyHandler(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		w.Header().Set("Allow", http.MethodPost)
-		w.WriteHeader(http.StatusMethodNotAllowed)
-		return
-	}
-
+func signUpVerifyPostHandler(w http.ResponseWriter, r *http.Request) {
 	otp := retrieveSignUpOtp(w, r)
 	if otp == nil {
 		return
@@ -139,7 +234,7 @@ func signUpVerifyHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		writeSignUpRedirect(w)
+		writeSignUpVerifyRedirect(w)
 		return
 	}
 
@@ -264,101 +359,6 @@ func retrieveSignUpOtp(w http.ResponseWriter, r *http.Request) *db.AuthOtp {
 	return otp
 }
 
-func signUpPostHandler(w http.ResponseWriter, r *http.Request) {
-	stateId := r.FormValue(stateKey)
-	log := zerolog.Ctx(r.Context()).With().Str(stateKey, stateId).Logger()
-	if stateId == "" {
-		log.Debug().Msg("empty auth state")
-		writeError(r.Context(), w, ErrInvalidRequest)
-		return
-	}
-
-	if r.FormValue(providerIdKey) == "" {
-		log.Debug().Msg("empty provider id")
-		writeError(r.Context(), w, ErrInvalidRequest)
-		return
-	}
-
-	login := r.FormValue(loginHintKey)
-	if !valid.Email(login) {
-		writePasskeySignUpError(w, r, ErrInvalidLogin)
-		return
-	}
-
-	p, err := db.RetrieveProvider(r.Context(), r.FormValue(providerIdKey))
-	if err != nil {
-		if errors.Is(err, db.ErrNotFound) {
-			writeError(r.Context(), w, ErrAccessDenied)
-			return
-		}
-
-		log.Error().Err(err).Msg("failed to retrieve provider")
-		writeError(r.Context(), w, ErrTemporarilyUnavailable)
-		return
-	}
-
-	if p.Slug() != db.ProviderSlugPasskey {
-		log.Warn().
-			Str(providerIdKey, p.Id()).
-			Str(slugKey, string(p.Slug())).
-			Msg("sign-up attempt blocked")
-
-		writeError(r.Context(), w, ErrAccessDenied)
-		return
-	}
-
-	state, err := db.RetrieveAuthState(r.Context(), stateId)
-	if err != nil {
-		if errors.Is(err, db.ErrNotFound) {
-			writeError(r.Context(), w, ErrAccessDenied)
-			return
-		}
-
-		log.Error().Err(err).Msg("failed to retrieve state")
-		writeError(r.Context(), w, ErrTemporarilyUnavailable)
-		return
-	}
-
-	if state.Expired() {
-		writeError(r.Context(), w, ErrAccessDenied)
-		return
-	}
-
-	reqs, err := db.IncrAuthOtpRequests(r.Context(), login, otpRequestsWindow)
-	if err != nil {
-		log.Error().Err(err).Msg("failed to record otp send")
-		writeError(r.Context(), w, ErrTemporarilyUnavailable)
-		return
-	}
-
-	if reqs > otpMaxRequests {
-		log.Info().Int("count", reqs).Msg("too many otp requests")
-		writePasskeySignUpError(w, r, ErrTooManyRequests)
-		return
-	}
-
-	otp, err := db.NewAuthOtp(r.Context(), otpTtl, db.AuthOtpAttrs{
-		Login:      login,
-		ProviderId: p.Id(),
-		State:      state.Id(),
-	})
-	if err != nil {
-		log.Error().Err(err).Msg("failed to create otp")
-		writeError(r.Context(), w, ErrTemporarilyUnavailable)
-		return
-	}
-
-	err = sendSignUpVerify(r.Context(), login, otp.Code(), signUpVerifyUri(otp), otpTtl)
-	if err != nil {
-		log.Error().Err(err).Msg("failed to send sign-up verify email")
-		writeError(r.Context(), w, ErrTemporarilyUnavailable)
-		return
-	}
-
-	setNonceCookie(w, nonceCookieValue(otp))
-	writeSignUpRedirect(w)
-}
-
 func nonceCookieValue(otp *db.AuthOtp) string {
 	return otp.Id() + "." + otp.Nonce()
 }
@@ -396,16 +396,11 @@ func signUpVerifyAction() string {
 }
 
 func signUpVerifyUri(otp *db.AuthOtp) string {
-	u, err := url.JoinPath(common.AuthBaseUrl(), signUpEndpoint)
-	if err != nil {
-		panic(err)
-	}
-
 	q := make(url.Values)
 	q.Set(codeKey, otp.Code())
 	q.Set(refKey, otp.Id())
 
-	return fmt.Sprintf("%s?%s", u, q.Encode())
+	return fmt.Sprintf("%s?%s", signUpVerifyAction(), q.Encode())
 }
 
 func writePasskeySignUpError(w http.ResponseWriter, r *http.Request, code errorCode) {
@@ -428,8 +423,8 @@ func writePasskeySignUpError(w http.ResponseWriter, r *http.Request, code errorC
 	w.WriteHeader(http.StatusFound)
 }
 
-func writeSignUpRedirect(w http.ResponseWriter) {
-	w.Header().Set("Location", path.Join(common.AuthPathPrefix(), signUpEndpoint))
+func writeSignUpVerifyRedirect(w http.ResponseWriter) {
+	w.Header().Set("Location", path.Join(common.AuthPathPrefix(), signUpVerifyEndpoint))
 	w.WriteHeader(http.StatusSeeOther)
 }
 
