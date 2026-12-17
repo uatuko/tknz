@@ -1,6 +1,7 @@
 ---
 import Layout from '@layouts/sign-up.astro';
 
+import IconAlert from '@assets/icons/alert-circle.svg';
 import IconMail from '@assets/icons/mail-unread-outline.svg';
 ---
 
@@ -23,9 +24,9 @@ import IconMail from '@assets/icons/mail-unread-outline.svg';
 						Check your inbox
 					</h2>
 
-					<div class="mb-10 max-w-sm space-y-4">
+					<div class="max-w-sm space-y-2">
 						<p class="text-md text-gray-500 dark:text-gray-400">
-							We&rsquo;ve sent a verification link to
+							We&rsquo;ve sent a verification code to
 						</p>
 
 						<p
@@ -35,9 +36,62 @@ import IconMail from '@assets/icons/mail-unread-outline.svg';
 						</p>
 					</div>
 
+					<form
+						action={'{{.VerifyAction}}'}
+						method="post"
+						class="mb-12 flex w-full max-w-xs flex-col space-y-2"
+					>
+						<label for="code" class="text-sm/6 font-medium text-gray-900 dark:text-white">
+							Enter the 8-digit code from the email
+						</label>
+						<div class="mb-6">
+							<div class="grid grid-cols-1">
+								<input
+									id="code"
+									name="code"
+									type="text"
+									inputmode="numeric"
+									autocomplete="one-time-code"
+									pattern={'\\s*[0-9]{8}\\s*'}
+									value={'{{.Code}}'}
+									aria-invalid={'{{if .InvalidCode}}true{{else}}false{{end}}' as 'true' | 'false'}
+									aria-describedby="code-error"
+									required
+									autofocus
+									class={'col-start-1 row-start-1 block w-full rounded-md bg-white px-3 py-2 pr-10 text-center indent-[0.3em] font-mono text-2xl tracking-[0.3em] outline-1 -outline-offset-1 focus:outline-2 focus:-outline-offset-2 dark:bg-white/5 ' +
+										'{{if .InvalidCode}}' +
+										'text-red-900 outline-red-300 placeholder:text-red-300 focus:outline-red-600 dark:text-red-400 dark:outline-red-500/50 dark:placeholder:text-red-400/70 dark:focus:outline-red-400' +
+										'{{else}}' +
+										'text-gray-900 outline-gray-300 placeholder:text-gray-400 focus:outline-indigo-600 dark:text-white dark:outline-white/10 dark:focus:outline-indigo-500' +
+										'{{end}}'}
+								/>
+								{'{{if .InvalidCode}}'}
+								<IconAlert
+									class="pointer-events-none col-start-1 row-start-1 mr-3 size-5 self-center justify-self-end text-red-500 sm:size-4 dark:text-red-400"
+								/>
+								{'{{end}}'}
+							</div>
+
+							{'{{if .InvalidCode}}'}
+							<p id="code-error" class="mt-2 text-sm text-red-600 dark:text-red-400">
+								That code didn&rsquo;t work, please check and try again.
+							</p>
+							{'{{end}}'}
+						</div>
+
+						<button
+							type="submit"
+							class="flex w-full justify-center rounded-md bg-indigo-600 px-3 py-2 text-sm/6 font-semibold text-white shadow-xs hover:bg-indigo-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-indigo-500 dark:hover:bg-indigo-400 dark:focus-visible:outline-indigo-500"
+						>
+							Verify
+						</button>
+					</form>
+
 					<p class="px-4 text-sm/6 text-gray-500 dark:text-gray-400">
-						Please follow the link in the email to continue. The link is only <span
-							class="font-semibold">valid for the next {'{{.TtlMinutes}}'} minutes</span
+						Please enter the code in this browser to continue. The code is only <span
+							class="font-semibold"
+							>valid for the next {'{{.TtlMinutes}}'}
+							{'{{if eq .TtlMinutes 1}}'}minute{'{{else}}'}minutes{'{{end}}'}</span
 						>.
 					</p>
 				</div>
@@ -54,4 +108,33 @@ import IconMail from '@assets/icons/mail-unread-outline.svg';
 			</div>
 		</div>
 	</main>
+	<script>
+		(() => {
+			const form = document.querySelector('form');
+			const button = form?.querySelector<HTMLButtonElement>('button[type="submit"]');
+			const input = form?.querySelector<HTMLInputElement>('#code');
+			if (!form || !button) {
+				return;
+			}
+			input?.addEventListener('input', () => {
+				const digits = input.value.replace(/\D/g, '').slice(0, 8);
+				if (input.value !== digits) {
+					input.value = digits;
+				}
+			});
+			let submitted = false;
+			form.addEventListener('submit', (e) => {
+				if (submitted) {
+					e.preventDefault();
+					return;
+				}
+				submitted = true;
+				button.disabled = true;
+			});
+			window.addEventListener('pageshow', () => {
+				submitted = false;
+				button.disabled = false;
+			});
+		})();
+	</script>
 </Layout>

@@ -29,7 +29,12 @@ values (
   'local',
   'local',
   'local',
-  '{"aud": "http://localhost:5173", "redirect_uris": ["http://localhost:5173/sign-in"]}'
+  '{
+    "aud": "http://localhost:5173",
+    "redirect_uris": ["http://localhost:5173/sign-in"],
+    "rp_id": "localhost",
+    "rp_name": "Local"
+  }' -- rp_id and rp_name are required for passkeys
 );
 
 update apps
@@ -56,6 +61,20 @@ set
   attrs = jsonb_set(attrs, '{_rev}',
   to_jsonb(extract(epoch from clock_timestamp())::integer))
 where id = 'local-password';
+
+insert into providers (id, app_id, slug, attrs)
+values (
+  'local-passkey',
+  'local',
+  'passkey',
+  '{}'
+);
+
+update providers
+set
+  attrs = jsonb_set(attrs, '{_rev}',
+  to_jsonb(extract(epoch from clock_timestamp())::integer))
+where id = 'local-passkey';
 
 -- user (with password sign-in)
 insert into idns (id, app_id, login, attrs)

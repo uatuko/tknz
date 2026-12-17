@@ -1,11 +1,19 @@
 package db
 
 import (
+	"fmt"
+	"regexp"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+func TestRandDigits(t *testing.T) {
+	for _, n := range []int{1, 6, 8} {
+		require.Regexp(t, regexp.MustCompile(fmt.Sprintf(`^[0-9]{%d}$`, n)), randDigits(n))
+	}
+}
 
 func TestRands(t *testing.T) {
 	for _, n := range []int{4, 5, 7, 15, 26, 32} {

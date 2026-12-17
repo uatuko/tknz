@@ -20,8 +20,29 @@ const (
 	ErrNotFound               errorCode = "not_found"
 	ErrServerError            errorCode = "server_error"
 	ErrTemporarilyUnavailable errorCode = "temporarily_unavailable"
+	ErrTooManyRequests        errorCode = "too_many_requests"
 	ErrUnknown                errorCode = "unknown"
 )
+
+// errSignUpWrongBrowser is returned when a sign-up verification link is opened in a browser other than the one where
+// sign-up started.
+var errSignUpWrongBrowser = &Error{
+	ErrorCode:        ErrAccessDenied,
+	ErrorDescription: "Please enter the verification code from the email in the browser where you started signing up.",
+	statusCode:       http.StatusUnauthorized,
+}
+
+var errSignUpOtpInvalid = &Error{
+	ErrorCode:        ErrAccessDenied,
+	ErrorDescription: "This verification code has expired or it is not valid. Please request a new code by signing up again.",
+	statusCode:       http.StatusUnauthorized,
+}
+
+var errSignUpTooManyAttempts = &Error{
+	ErrorCode:        ErrAccessDenied,
+	ErrorDescription: "Too many incorrect verification codes entered. Please request a new code by signing up again.",
+	statusCode:       http.StatusUnauthorized,
+}
 
 type errorCode string
 
@@ -87,6 +108,10 @@ func NewError(code errorCode) *Error {
 	case ErrTemporarilyUnavailable:
 		e.statusCode = http.StatusServiceUnavailable
 		e.ErrorDescription = "Service temporarily unavailable."
+
+	case ErrTooManyRequests:
+		e.statusCode = http.StatusTooManyRequests
+		e.ErrorDescription = "Too many requests, please try again later."
 
 	default:
 		e.statusCode = http.StatusInternalServerError

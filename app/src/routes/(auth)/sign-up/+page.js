@@ -12,6 +12,10 @@ export function load({ url }) {
 			error = 'Invalid email address';
 			break;
 
+		case 'too_many_requests':
+			error = 'Too many verification emails requested, please try again later';
+			break;
+
 		default:
 			error = 'There was an issue processing your request';
 			break;
