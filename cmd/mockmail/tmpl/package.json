@@ -10,11 +10,8 @@
     "astro": "astro"
   },
   "devDependencies": {
-    "astro": "^5.18.1",
     "@tailwindcss/vite": "^4.2.1",
+    "astro": "^7.5.2",
     "tailwindcss": "^4.2.1"
-  },
-  "overrides": {
-    "vite": "^7.3.7"
   }
 }
