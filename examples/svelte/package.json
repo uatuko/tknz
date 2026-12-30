@@ -35,7 +35,7 @@
     "vite": "^8.4.4"
   },
   "dependencies": {
-    "@grpc/grpc-js": "^1.14.5",
+    "@grpc/grpc-js": "^1.14.6",
     "@grpc/proto-loader": "^0.8.1",
     "jose": "^6.2.12"
   },
